@@ -1,0 +1,42 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  --bg: #09090b;
+  --card: #18181b;
+  --border: #27272a;
+
+  --fg: #e4e4e7;
+  --muted: #a1a1aa;
+  --muted2: #71717a;
+
+  --brand: #c084fc;
+  --danger: #ef4444;
+
+  --shadow: rgba(0, 0, 0, 0.45) 0 18px 35px -18px;
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  margin: 0;
+}
+
+* {
+  border-color: var(--border);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--brand), white 10%);
+  outline-offset: 2px;
+}
