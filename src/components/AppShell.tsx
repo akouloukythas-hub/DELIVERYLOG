@@ -12,9 +12,9 @@ import { useWorkspace } from '../hooks/useWorkspace'
 import { Toaster } from 'sonner'
 
 const navItems = [
-  { to: '/dashboard', label: 'Dashboard' },
-  { to: '/work-log', label: 'Work Log' },
-  { to: '/import', label: 'Import' },
+  { to: '/dashboard', label: 'Dashboard', icon: '📊' },
+  { to: '/work-log', label: 'Work Log', icon: '🧾' },
+  { to: '/import', label: 'Import', icon: '⬆️' },
 ] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -23,10 +23,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <Toaster theme="dark" richColors />
-      <div className="mx-auto max-w-6xl px-4 py-6">
-        <header className="mb-6 flex items-center justify-between">
-          <div className="flex items-baseline gap-3">
-            <div className="h-8 w-8 rounded-lg bg-[var(--card)] shadow-[var(--shadow)] ring-1 ring-[var(--border)]" />
+      <div className="mx-auto max-w-6xl px-4 py-5 sm:py-6">
+        <header className="mb-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-fuchsia-400 to-indigo-500 text-lg shadow-[rgba(124,58,237,0.35)_0_16px_36px_-18px] ring-1 ring-white/20">
+              🚚
+            </div>
             <div>
               <div className="text-sm font-medium tracking-wide text-[var(--muted)]">
                 WorkTrack Pro
@@ -39,7 +41,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-3">
             <SignedIn>
               <div className="hidden items-center gap-2 text-xs text-[var(--muted2)] sm:flex">
-                <span className="rounded-md bg-white/5 px-2 py-1 ring-1 ring-[var(--border)]">
+                <span className="rounded-full bg-white/5 px-3 py-1.5 ring-1 ring-[var(--border)]">
                   {workspace?.mode === 'org'
                     ? 'Org workspace'
                     : workspace?.mode === 'personal'
@@ -53,7 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   elements: {
                     rootBox: 'hidden md:block',
                     organizationSwitcherTrigger:
-                      'rounded-lg bg-white/5 ring-1 ring-[var(--border)] hover:bg-white/10',
+                      'rounded-xl bg-white/5 ring-1 ring-[var(--border)] hover:bg-white/10',
                   },
                 }}
               />
@@ -61,14 +63,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 appearance={{
                   baseTheme: dark,
                   elements: {
-                    userButtonAvatarBox: 'h-8 w-8',
+                    userButtonAvatarBox: 'h-9 w-9 ring-1 ring-white/15',
                   },
                 }}
               />
             </SignedIn>
             <SignedOut>
               <SignInButton mode="modal">
-                <button className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10">
+                <button className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60">
                   Sign in
                 </button>
               </SignInButton>
@@ -77,20 +79,21 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         <SignedIn>
-          <nav className="mb-6 flex gap-2 overflow-auto rounded-xl bg-[var(--card)] p-2 ring-1 ring-[var(--border)] lg:hidden">
+          <nav className="app-card mb-6 flex gap-2 overflow-auto p-2 lg:hidden">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
                   [
-                    'whitespace-nowrap rounded-lg px-3 py-2 text-sm transition',
+                    'flex min-w-fit items-center gap-2 rounded-xl px-3 py-2 text-sm transition',
                     isActive
-                      ? 'bg-white/5 text-[var(--fg)]'
+                      ? 'bg-white/10 text-[var(--fg)] shadow-inner ring-1 ring-white/10'
                       : 'text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]',
                   ].join(' ')
                 }
               >
+                <span aria-hidden>{item.icon}</span>
                 {item.label}
               </NavLink>
             ))}
@@ -99,21 +102,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
           <SignedIn>
-            <aside className="lg:sticky lg:top-6 lg:self-start">
-              <nav className="rounded-xl bg-[var(--card)] p-2 ring-1 ring-[var(--border)]">
+            <aside className="hidden lg:block lg:sticky lg:top-6 lg:self-start">
+              <nav className="app-card p-2">
                 {navItems.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
                     className={({ isActive }) =>
                       [
-                        'block rounded-lg px-3 py-2 text-sm transition',
+                        'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition',
                         isActive
-                          ? 'bg-white/5 text-[var(--fg)]'
-                          : 'text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)]',
+                          ? 'bg-white/10 text-[var(--fg)] ring-1 ring-white/10 before:h-5 before:w-1 before:rounded-full before:bg-[var(--brand)]'
+                          : 'text-[var(--muted)] hover:bg-white/5 hover:text-[var(--fg)] before:h-5 before:w-1 before:rounded-full before:bg-transparent',
                       ].join(' ')
                     }
                   >
+                    <span aria-hidden>{item.icon}</span>
                     {item.label}
                   </NavLink>
                 ))}
@@ -121,10 +125,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </aside>
           </SignedIn>
 
-          <main className="min-w-0">{children}</main>
+          <main className="min-w-0 pb-20 lg:pb-0">{children}</main>
         </div>
       </div>
     </div>
   )
 }
-

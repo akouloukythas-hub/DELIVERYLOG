@@ -29,6 +29,8 @@ function expenses(e: WorkEntryRow) {
   return fuel + (e.service_cost ?? 0) + (e.fixed_cost ?? 0)
 }
 
+type EntryPayload = Omit<WorkEntryRow, 'id' | 'created_at' | 'updated_at'>
+
 type EntryDraft = {
   date: string
   platform: string
@@ -63,6 +65,7 @@ export function WorkLogPage() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editing, setEditing] = useState<WorkEntryRow | null>(null)
   const [draft, setDraft] = useState<EntryDraft>(emptyDraft)
+  const [entryPendingDelete, setEntryPendingDelete] = useState<WorkEntryRow | null>(null)
 
   const startDate = month ? startOfMonth(new Date(`${month}-01`)) : undefined
   const endDate = month ? endOfMonth(new Date(`${month}-01`)) : undefined
@@ -124,7 +127,7 @@ export function WorkLogPage() {
       const userId = dbUserId.data
       if (!userId) throw new Error('User not synced yet')
 
-      const payload = {
+      const payload: EntryPayload = {
         workspace_id: workspaceId,
         user_id: userId,
         date: draft.date,
@@ -144,7 +147,7 @@ export function WorkLogPage() {
         await updateMutation.mutateAsync({ id: editing.id, patch: payload })
         toast.success('Entry updated')
       } else {
-        await createMutation.mutateAsync(payload as any)
+        await createMutation.mutateAsync(payload)
         toast.success('Entry added')
       }
 
@@ -154,10 +157,17 @@ export function WorkLogPage() {
     }
   }
 
-  async function remove(id: string) {
+  async function remove(entry: WorkEntryRow) {
+    setEntryPendingDelete(entry)
+  }
+
+  async function confirmDelete() {
+    if (!entryPendingDelete) return
+
     try {
-      await deleteMutation.mutateAsync(id)
+      await deleteMutation.mutateAsync(entryPendingDelete.id)
       toast.success('Entry deleted')
+      setEntryPendingDelete(null)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Delete failed')
     }
@@ -165,15 +175,16 @@ export function WorkLogPage() {
 
   return (
     <section className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="app-card flex flex-wrap items-end justify-between gap-4 p-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Work Log</h1>
+          <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">Daily diary</div>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">Work Log</h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            High-density entries, grouped by ISO week.
+            Review shifts by week, filter fast, and keep every expense under control.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="rounded-lg bg-[var(--card)] p-2 ring-1 ring-[var(--border)]">
+          <div className="rounded-xl bg-white/5 p-2 ring-1 ring-white/10">
             <div className="flex items-center gap-2">
               <label className="text-xs text-[var(--muted)]">Month</label>
               <input
@@ -184,7 +195,7 @@ export function WorkLogPage() {
               />
             </div>
           </div>
-          <div className="rounded-lg bg-[var(--card)] p-2 ring-1 ring-[var(--border)]">
+          <div className="rounded-xl bg-white/5 p-2 ring-1 ring-white/10">
             <div className="flex items-center gap-2">
               <label className="text-xs text-[var(--muted)]">Platform</label>
               <input
@@ -197,21 +208,28 @@ export function WorkLogPage() {
           </div>
           <button
             onClick={openCreate}
-            className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10"
+            className="btn-primary px-4 py-2 text-sm font-medium"
           >
-            Add entry
+            + Add entry
           </button>
         </div>
       </header>
 
       {listQuery.isLoading ? (
-        <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
+        <div className="app-card p-4">
           <div className="h-4 w-40 rounded bg-white/5" />
           <div className="mt-3 h-40 rounded-lg bg-white/5" />
         </div>
       ) : buckets.length === 0 ? (
-        <div className="rounded-xl bg-[var(--card)] p-6 text-sm text-[var(--muted)] ring-1 ring-[var(--border)]">
-          No entries for this period.
+        <div className="app-card p-8 text-center">
+          <div className="text-3xl">🧾</div>
+          <div className="mt-3 text-lg font-semibold">No entries for this period</div>
+          <p className="mx-auto mt-2 max-w-md text-sm text-[var(--muted)]">
+            Add a shift manually or import a CSV to start building your delivery history.
+          </p>
+          <button onClick={openCreate} className="btn-primary mt-5 px-4 py-2 text-sm font-medium">
+            Add first entry
+          </button>
         </div>
       ) : (
         <div className="space-y-4">
@@ -226,9 +244,9 @@ export function WorkLogPage() {
             return (
               <div
                 key={b.weekKey}
-                className="rounded-xl bg-[var(--card)] ring-1 ring-[var(--border)]"
+                className="app-card overflow-hidden"
               >
-                <div className="sticky top-0 z-10 border-b border-[var(--border)] bg-[var(--card)] px-4 py-3">
+                <div className="sticky top-0 z-10 border-b border-[var(--border)] bg-zinc-900/95 px-4 py-3 backdrop-blur">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
                     <div className="text-sm font-medium">{b.weekKey}</div>
                     <div className="text-xs text-[var(--muted)]">
@@ -238,7 +256,33 @@ export function WorkLogPage() {
                   </div>
                 </div>
 
-                <div className="overflow-auto">
+                <div className="grid gap-3 p-3 md:hidden">
+                  {b.items.map((e) => (
+                    <div key={e.id} className="rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-medium">{format(parseISO(e.date), 'yyyy-MM-dd')}</div>
+                          <div className="mt-1 text-sm text-[var(--muted)]">{e.platform ?? 'No platform'}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-semibold">{money((e.daily_wage ?? 0) + (e.tips ?? 0) - expenses(e))}</div>
+                          <div className="text-xs text-[var(--muted2)]">net</div>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
+                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)]">{num(e.hours ?? 0)}</div><div className="text-[var(--muted2)]">hours</div></div>
+                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)]">{num(e.orders ?? 0)}</div><div className="text-[var(--muted2)]">orders</div></div>
+                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)]">{num(e.km ?? 0)}</div><div className="text-[var(--muted2)]">km</div></div>
+                      </div>
+                      <div className="mt-4 flex justify-end gap-2">
+                        <button onClick={() => openEdit(e)} className="btn-secondary px-3 py-1.5 text-xs hover:bg-white/10">Edit</button>
+                        <button onClick={() => remove(e)} className="rounded-xl bg-red-500/10 px-3 py-1.5 text-xs text-red-200 ring-1 ring-red-500/20 hover:bg-red-500/20">Delete</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden overflow-auto md:block">
                   <table className="w-full min-w-[980px] text-left text-sm">
                     <thead className="bg-[var(--card)]">
                       <tr className="text-xs text-[var(--muted)]">
@@ -298,8 +342,8 @@ export function WorkLogPage() {
                                 Edit
                               </button>
                               <button
-                                onClick={() => remove(e.id)}
-                                className="rounded-md bg-white/5 px-2 py-1 text-xs ring-1 ring-[var(--border)] hover:bg-white/10"
+                                onClick={() => remove(e)}
+                                className="rounded-md bg-red-500/10 px-2 py-1 text-xs text-red-200 ring-1 ring-red-500/20 hover:bg-red-500/20"
                               >
                                 Delete
                               </button>
@@ -316,9 +360,37 @@ export function WorkLogPage() {
         </div>
       )}
 
+
+
+      {entryPendingDelete ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
+          <div className="app-card w-full max-w-md p-5">
+            <div className="text-lg font-semibold">Delete this entry?</div>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {format(parseISO(entryPendingDelete.date), 'yyyy-MM-dd')} • {entryPendingDelete.platform ?? 'No platform'} will be permanently removed.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setEntryPendingDelete(null)}
+                className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                disabled={deleteMutation.isPending}
+                className="rounded-xl bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-400 disabled:opacity-60"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {isModalOpen ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
-          <div className="w-full max-w-xl rounded-2xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
+          <div className="app-card w-full max-w-2xl p-4">
             <div className="flex items-center justify-between">
               <div className="text-sm font-medium">
                 {editing ? 'Edit entry' : 'New entry'}
@@ -331,33 +403,30 @@ export function WorkLogPage() {
               </button>
             </div>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {(
-                [
-                  ['date', 'Date', 'date'],
-                  ['platform', 'Platform', 'text'],
-                  ['daily_wage', 'Daily wage', 'number'],
-                  ['tips', 'Tips', 'number'],
-                  ['hours', 'Hours', 'number'],
-                  ['km', 'Km', 'number'],
-                  ['orders', 'Orders', 'number'],
-                  ['fuel_liters', 'Fuel liters', 'number'],
-                  ['fuel_price_per_liter', 'Fuel €/L', 'number'],
-                  ['service_cost', 'Service cost', 'number'],
-                  ['fixed_cost', 'Fixed cost', 'number'],
-                ] as const
-              ).map(([key, label, type]) => (
-                <label key={key} className="grid gap-1 text-xs text-[var(--muted)]">
-                  <span>{label}</span>
-                  <input
-                    type={type}
-                    value={draft[key]}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, [key]: e.target.value }))
-                    }
-                    className="rounded-lg bg-transparent px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)]"
-                  />
-                </label>
+            <div className="mt-4 max-h-[70vh] space-y-4 overflow-auto pr-1">
+              {([
+                { title: 'Shift basics', fields: [['date', 'Date', 'date'], ['platform', 'Platform', 'text'], ['hours', 'Hours', 'number'], ['orders', 'Orders', 'number']] },
+                { title: 'Earnings', fields: [['daily_wage', 'Daily wage', 'number'], ['tips', 'Tips', 'number']] },
+                { title: 'Vehicle & expenses', fields: [['km', 'Km', 'number'], ['fuel_liters', 'Fuel liters', 'number'], ['fuel_price_per_liter', 'Fuel €/L', 'number'], ['service_cost', 'Service cost', 'number'], ['fixed_cost', 'Fixed cost', 'number']] },
+              ] as const).map((group) => (
+                <div key={group.title} className="rounded-2xl bg-white/[0.03] p-3 ring-1 ring-white/10">
+                  <div className="mb-3 text-xs font-medium uppercase tracking-[0.16em] text-[var(--muted)]">{group.title}</div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {group.fields.map(([key, label, type]) => (
+                      <label key={key} className="grid gap-1 text-xs text-[var(--muted)]">
+                        <span>{label}</span>
+                        <input
+                          type={type}
+                          value={draft[key]}
+                          onChange={(e) =>
+                            setDraft((d) => ({ ...d, [key]: e.target.value }))
+                          }
+                          className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)] focus:bg-black/20"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
 
@@ -375,7 +444,7 @@ export function WorkLogPage() {
                   updateMutation.isPending ||
                   dbUserId.isLoading
                 }
-                className="rounded-lg bg-white/10 px-3 py-2 text-sm font-medium ring-1 ring-[var(--border)] hover:bg-white/20 disabled:opacity-60"
+                className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
               >
                 Save
               </button>

@@ -1,11 +1,29 @@
 import Papa, { type ParseResult } from 'papaparse'
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useDbUserId } from '../hooks/useDbUserId'
 import { useSupabase } from '../hooks/useSupabase'
 
 type ParsedRow = Record<string, string>
+
+type ImportEntry = {
+  workspace_id: string
+  user_id: string
+  date: string
+  platform: string | null
+  daily_wage: number
+  tips: number
+  hours: number
+  km: number
+  orders: number
+  fuel_liters: number
+  fuel_price_per_liter: number
+  service_cost: number
+  fixed_cost: number
+  raw: ParsedRow
+}
 
 type AppField =
   | 'date'
@@ -38,7 +56,9 @@ function normalizeHeader(s: string) {
   return s
     .toLowerCase()
     .replaceAll(/\s+/g, '')
-    .replaceAll(/[._\-–—/\\(){}\[\],:;]/g, '')
+    .replaceAll(/[._–—/\\(){},:;-]/g, '')
+    .replaceAll('[', '')
+    .replaceAll(']', '')
 }
 
 function parseNumber(input: unknown) {
@@ -93,6 +113,29 @@ export function ImportPage() {
   const [mapping, setMapping] = useState<Partial<Record<AppField, string>>>({})
   const [treatRopoAsZero, setTreatRopoAsZero] = useState(true)
   const [isImporting, setIsImporting] = useState(false)
+
+  const validationSummary = useMemo(() => {
+    if (!rows) return { ready: 0, missingDate: 0, restRows: 0 }
+
+    let ready = 0
+    let missingDate = 0
+    let restRows = 0
+    for (const row of rows) {
+      const dateHeader = mapping.date
+      const hasDate = dateHeader ? !!parseDate(row[dateHeader]) : false
+      if (hasDate) ready += 1
+      else missingDate += 1
+
+      if (Object.values(row).some((v) => String(v ?? '').toLowerCase().includes('ρεπο'))) {
+        restRows += 1
+      }
+    }
+
+    return { ready, missingDate, restRows }
+  }, [rows, mapping.date])
+
+  const previewRows = useMemo(() => rows?.slice(0, 5) ?? [], [rows])
+  const previewHeaders = useMemo(() => headers.slice(0, 6), [headers])
 
   const canImport = useMemo(() => {
     return (
@@ -212,7 +255,7 @@ export function ImportPage() {
         }
       })
 
-      const cleaned = mapped.filter(Boolean) as any[]
+      const cleaned = mapped.filter((row): row is ImportEntry => row !== null)
       const batches = chunk(cleaned, 100)
 
       if (cleaned.length === 0) throw new Error('No valid rows after validation')
@@ -239,42 +282,65 @@ export function ImportPage() {
 
   return (
     <section className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Import</h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          CSV migrator with header mapping and batch inserts.
+      <header className="app-card p-5">
+        <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">Guided import</div>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Import</h1>
+        <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--muted)]">
+          Bring your Excel export into WorkTrack with auto-mapping, validation, and a readable preview before anything is saved.
         </p>
       </header>
 
-      <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
-        <div className="text-sm font-medium">1) Upload CSV</div>
-        <p className="mt-1 text-sm text-[var(--muted)]">
-          Export your Excel to CSV (UTF-8), then import it here.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {['1 Upload CSV', '2 Map fields', '3 Validate & import'].map((step, index) => (
+          <div key={step} className={`rounded-2xl p-3 text-sm ring-1 ${index === 0 || rows ? 'bg-white/8 text-[var(--fg)] ring-white/15' : 'bg-white/[0.03] text-[var(--muted2)] ring-white/10'}`}>
+            {step}
+          </div>
+        ))}
+      </div>
+
+      <div className="app-card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium">1) Upload CSV</div>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              Export your Excel to CSV (UTF-8), then import it here.
+            </p>
+          </div>
+          <a
+            href="data:text/csv;charset=utf-8,date,platform,daily_wage,tips,hours,km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost%0A2026-05-08,Wolt,45,8,6,82,18,4.6,1.85,0,5"
+            download="worktrack-template.csv"
+            className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]"
+          >
+            Download template
+          </a>
+        </div>
+        <label className="mt-5 grid cursor-pointer place-items-center rounded-2xl border border-dashed border-white/15 bg-white/[0.03] p-8 text-center transition hover:border-[var(--brand)] hover:bg-white/[0.05]">
           <input
             type="file"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="block w-full text-sm text-[var(--muted)] file:mr-3 file:rounded-lg file:border-0 file:bg-white/5 file:px-3 file:py-2 file:text-sm file:text-[var(--fg)] hover:file:bg-white/10"
+            className="sr-only"
             accept=".csv"
           />
-          <button
-            onClick={parse}
-            disabled={!file}
-            className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10 disabled:opacity-60"
-          >
-            Parse
-          </button>
-        </div>
+          <div className="text-4xl">⬆️</div>
+          <div className="mt-3 font-medium">{file ? file.name : 'Choose a CSV file'}</div>
+          <div className="mt-1 text-sm text-[var(--muted)]">Click here to select your export file.</div>
+        </label>
+        <button
+          onClick={parse}
+          disabled={!file}
+          className="btn-primary mt-4 px-4 py-2 text-sm font-medium disabled:opacity-60"
+        >
+          Parse CSV
+        </button>
       </div>
 
       {rows ? (
-        <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
+        <div className="app-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-sm font-medium">2) Map fields</div>
               <div className="mt-1 text-sm text-[var(--muted)]">
-                Parsed <span className="text-[var(--fg)]">{rows.length}</span> rows.
+                Parsed <span className="text-[var(--fg)]">{rows.length}</span> rows. Auto-mapped fields are ready to review.
               </div>
             </div>
             <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
@@ -283,7 +349,7 @@ export function ImportPage() {
                 checked={treatRopoAsZero}
                 onChange={(e) => setTreatRopoAsZero(e.target.checked)}
               />
-              Treat “ΡΕΠΟ” rows as zero entries
+              <span>Treat “ΡΕΠΟ” rows as zero entries</span>
             </label>
           </div>
 
@@ -304,7 +370,7 @@ export function ImportPage() {
                       [f.key]: e.target.value || undefined,
                     }))
                   }
-                  className="rounded-lg bg-transparent px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)]"
+                  className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)]"
                 >
                   <option value="">(not mapped)</option>
                   {headers.map((h) => (
@@ -317,24 +383,63 @@ export function ImportPage() {
             ))}
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <div className="text-xs text-[var(--muted2)]">
-              Required: Date. Others default to 0 if unmapped.
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl bg-emerald-500/10 p-3 ring-1 ring-emerald-500/20">
+              <div className="text-2xl font-semibold text-emerald-200">{validationSummary.ready}</div>
+              <div className="text-xs text-emerald-100/70">rows ready</div>
             </div>
-            <button
-              onClick={runImport}
-              disabled={!canImport || isImporting}
-              className="rounded-lg bg-white/10 px-3 py-2 text-sm font-medium ring-1 ring-[var(--border)] hover:bg-white/20 disabled:opacity-60"
-            >
-              {isImporting ? 'Importing…' : 'Import'}
-            </button>
+            <div className="rounded-2xl bg-red-500/10 p-3 ring-1 ring-red-500/20">
+              <div className="text-2xl font-semibold text-red-200">{validationSummary.missingDate}</div>
+              <div className="text-xs text-red-100/70">missing/invalid date</div>
+            </div>
+            <div className="rounded-2xl bg-sky-500/10 p-3 ring-1 ring-sky-500/20">
+              <div className="text-2xl font-semibold text-sky-200">{validationSummary.restRows}</div>
+              <div className="text-xs text-sky-100/70">ΡΕΠΟ rows detected</div>
+            </div>
           </div>
 
-          <div className="mt-4 rounded-lg bg-white/5 p-3 text-xs text-[var(--muted)]">
-            Preview (first row):{' '}
-            <span className="text-[var(--fg)]">
-              {JSON.stringify(rows[0] ?? {}, null, 0)}
-            </span>
+          <div className="mt-5 overflow-hidden rounded-2xl bg-white/[0.03] ring-1 ring-white/10">
+            <div className="border-b border-[var(--border)] px-4 py-3 text-sm font-medium">Preview (first 5 rows)</div>
+            <div className="overflow-auto">
+              <table className="w-full min-w-[720px] text-left text-xs">
+                <thead className="text-[var(--muted)]">
+                  <tr>
+                    {previewHeaders.map((h) => (
+                      <th key={h} className="border-b border-[var(--border)] px-4 py-2 font-medium">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {previewRows.map((row, index) => (
+                    <tr key={index} className="text-[var(--muted)]">
+                      {previewHeaders.map((h) => (
+                        <td key={h} className="border-b border-[var(--border)] px-4 py-2 text-[var(--fg)]">
+                          {String(row[h] ?? '—')}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-[var(--muted2)]">
+              Required: Date. Others default to 0 if unmapped. Invalid dates are skipped.
+            </div>
+            <div className="flex gap-2">
+              <Link to="/work-log" className="btn-secondary px-4 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]">
+                View log
+              </Link>
+              <button
+                onClick={runImport}
+                disabled={!canImport || isImporting}
+                className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
+              >
+                {isImporting ? 'Importing…' : 'Import rows'}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

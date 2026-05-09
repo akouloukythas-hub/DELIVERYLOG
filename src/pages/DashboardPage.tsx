@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Area,
   AreaChart,
@@ -37,33 +38,76 @@ function revenue(e: WorkEntryRow) {
   return (e.daily_wage ?? 0) + (e.tips ?? 0)
 }
 
+function asNumber(value: unknown) {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) ? n : 0
+}
+
 const COLORS = ['#c084fc', '#60a5fa', '#34d399', '#fbbf24', '#fb7185', '#a78bfa']
+
+function KpiCard({
+  icon,
+  label,
+  value,
+  detail,
+  accent = 'from-fuchsia-400 to-indigo-400',
+}: {
+  icon: string
+  label: string
+  value: string
+  detail: string
+  accent?: string
+}) {
+  return (
+    <div className="app-card p-4 transition hover:-translate-y-0.5 hover:ring-white/15">
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-xs font-medium uppercase tracking-[0.18em] text-[var(--muted)]">
+          {label}
+        </div>
+        <div className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br ${accent} text-base shadow-lg shadow-black/20`}>
+          {icon}
+        </div>
+      </div>
+      <div className="mt-4 text-2xl font-semibold tracking-tight">{value}</div>
+      <div className="mt-2 text-xs leading-5 text-[var(--muted2)]">{detail}</div>
+    </div>
+  )
+}
 
 function ChartCard({
   title,
+  subtitle,
   children,
   isLoading,
   empty,
 }: {
   title: string
+  subtitle: string
   children: React.ReactNode
   isLoading: boolean
   empty: boolean
 }) {
   return (
-    <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
-      <div className="flex items-center justify-between">
-        <div className="text-sm font-medium">{title}</div>
-        <div className="text-xs text-[var(--muted2)]">
-          {isLoading ? 'Loading' : empty ? 'No data' : 'Last 30d'}
+    <div className="app-card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="text-sm font-medium">{title}</div>
+          <div className="mt-1 text-xs text-[var(--muted2)]">{subtitle}</div>
+        </div>
+        <div className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-[var(--muted2)] ring-1 ring-white/10">
+          {isLoading ? 'Loading' : empty ? 'No data' : '30d'}
         </div>
       </div>
-      <div className="mt-3 h-64">
+      <div className="mt-4 h-64">
         {isLoading ? (
-          <div className="h-full w-full rounded-lg bg-white/5" />
+          <div className="h-full w-full animate-pulse rounded-xl bg-white/5" />
         ) : empty ? (
-          <div className="grid h-full place-items-center rounded-lg bg-white/5 text-sm text-[var(--muted)]">
-            No data for this period.
+          <div className="grid h-full place-items-center rounded-xl bg-white/5 p-6 text-center text-sm text-[var(--muted)]">
+            <div>
+              <div className="text-2xl">🗂️</div>
+              <div className="mt-2 font-medium text-[var(--fg)]">No entries yet</div>
+              <div className="mt-1">Add a shift or import a CSV to unlock this chart.</div>
+            </div>
           </div>
         ) : (
           children
@@ -78,7 +122,7 @@ export function DashboardPage() {
   const since30 = subDays(new Date(), 30)
   const entriesQuery = useWorkEntries({ startDate: since30 }).listQuery
 
-  const entries = entriesQuery.data ?? []
+  const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
 
   const dailySeries = useMemo(() => {
     const map = new Map<string, { date: string; total: number; tips: number }>()
@@ -152,62 +196,71 @@ export function DashboardPage() {
 
   return (
     <section className="space-y-6">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            KPIs are computed client-side for instant UI.
-          </p>
+      <header className="app-card overflow-hidden p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">
+              Last 30 days overview
+            </div>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Dashboard</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
+              See what you earned, how efficiently you drove, and where your best delivery days came from.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/work-log" className="btn-primary px-4 py-2 text-sm font-medium">
+              + Add entry
+            </Link>
+            <Link to="/import" className="btn-secondary px-4 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]">
+              Import CSV
+            </Link>
+          </div>
         </div>
-        <div className="rounded-lg bg-[var(--card)] px-3 py-2 text-xs text-[var(--muted)] ring-1 ring-[var(--border)]">
-          Last 30 days
+        <div className="mt-5 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+          <div className="text-sm text-[var(--muted)]">
+            {isLoading
+              ? 'Loading your delivery performance…'
+              : isEmpty
+                ? 'Start by adding your first shift or importing a CSV.'
+                : `You made ${money(analytics.totalComp)} net from ${num(analytics.totalOrders)} orders in the last 30 days.`}
+          </div>
         </div>
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
-          <div className="text-xs text-[var(--muted)]">Total Pay</div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight">
-            {isLoading ? '—' : money(analytics.totalComp)}
-          </div>
-          <div className="mt-2 text-xs text-[var(--muted2)]">
-            Revenue {isLoading ? '—' : money(analytics.totalRevenue)} • Expenses{' '}
-            {isLoading ? '—' : money(analytics.totalExpenses)}
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
-          <div className="text-xs text-[var(--muted)]">Avg Hourly</div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight">
-            {isLoading ? '—' : `${money(analytics.avgHourly)}/h`}
-          </div>
-          <div className="mt-2 text-xs text-[var(--muted2)]">Net / total hours</div>
-        </div>
-
-        <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
-          <div className="text-xs text-[var(--muted)]">Route Efficiency</div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight">
-            {isLoading ? '—' : `${num(analytics.avgConsumptionPer100)} L/100km`}
-          </div>
-          <div className="mt-2 text-xs text-[var(--muted2)]">
-            {isLoading ? '—' : `${money(analytics.costPerKm)}/km`}
-          </div>
-        </div>
-
-        <div className="rounded-xl bg-[var(--card)] p-4 ring-1 ring-[var(--border)]">
-          <div className="text-xs text-[var(--muted)]">Orders</div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight">
-            {isLoading ? '—' : num(analytics.totalOrders)}
-          </div>
-          <div className="mt-2 text-xs text-[var(--muted2)]">
-            Avg/day {isLoading ? '—' : num(analytics.avgOrdersPerDay)}
-          </div>
-        </div>
+        <KpiCard
+          icon="💶"
+          label="Total Pay"
+          value={isLoading ? '—' : money(analytics.totalComp)}
+          detail={`Revenue ${isLoading ? '—' : money(analytics.totalRevenue)} • Expenses ${isLoading ? '—' : money(analytics.totalExpenses)}`}
+        />
+        <KpiCard
+          icon="⏱️"
+          label="Avg Hourly"
+          value={isLoading ? '—' : `${money(analytics.avgHourly)}/h`}
+          detail="Net pay divided by total logged hours."
+          accent="from-sky-400 to-cyan-400"
+        />
+        <KpiCard
+          icon="🛣️"
+          label="Route Efficiency"
+          value={isLoading ? '—' : `${num(analytics.avgConsumptionPer100)} L/100km`}
+          detail={isLoading ? '—' : `${money(analytics.costPerKm)}/km average cost`}
+          accent="from-emerald-400 to-teal-400"
+        />
+        <KpiCard
+          icon="📦"
+          label="Orders"
+          value={isLoading ? '—' : num(analytics.totalOrders)}
+          detail={`Avg/day ${isLoading ? '—' : num(analytics.avgOrdersPerDay)}`}
+          accent="from-amber-300 to-orange-400"
+        />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
         <ChartCard
           title="Daily revenue (Total vs Tips)"
+          subtitle="Track gross earnings and tips over time."
           isLoading={isLoading}
           empty={isEmpty}
         >
@@ -220,8 +273,9 @@ export function DashboardPage() {
                 contentStyle={{
                   background: '#18181b',
                   border: '1px solid #27272a',
-                  borderRadius: 8,
+                  borderRadius: 12,
                 }}
+                formatter={(value, name) => [name === 'hours' ? `${num(asNumber(value))}h` : money(asNumber(value)), name]}
               />
               <Legend />
               <Area
@@ -242,7 +296,7 @@ export function DashboardPage() {
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title="Hours by weekday" isLoading={isLoading} empty={isEmpty}>
+        <ChartCard title="Hours by weekday" subtitle="Spot your busiest delivery days." isLoading={isLoading} empty={isEmpty}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={weekdaySeries}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
@@ -252,8 +306,9 @@ export function DashboardPage() {
                 contentStyle={{
                   background: '#18181b',
                   border: '1px solid #27272a',
-                  borderRadius: 8,
+                  borderRadius: 12,
                 }}
+                formatter={(value) => `${num(asNumber(value))}h`}
               />
               <Bar dataKey="hours" fill="rgba(192,132,252,0.5)" stroke="#c084fc" />
             </BarChart>
@@ -262,6 +317,7 @@ export function DashboardPage() {
 
         <ChartCard
           title="Revenue by platform"
+          subtitle="Understand which platforms drive your income."
           isLoading={isLoading}
           empty={isEmpty}
         >
@@ -271,8 +327,9 @@ export function DashboardPage() {
                 contentStyle={{
                   background: '#18181b',
                   border: '1px solid #27272a',
-                  borderRadius: 8,
+                  borderRadius: 12,
                 }}
+                formatter={(value) => money(asNumber(value))}
               />
               <Legend />
               <Pie
@@ -291,6 +348,7 @@ export function DashboardPage() {
 
         <ChartCard
           title="Fuel price & consumption trend (weekly)"
+          subtitle="Compare fuel price with vehicle consumption."
           isLoading={isLoading}
           empty={isEmpty}
         >
@@ -303,8 +361,9 @@ export function DashboardPage() {
                 contentStyle={{
                   background: '#18181b',
                   border: '1px solid #27272a',
-                  borderRadius: 8,
+                  borderRadius: 12,
                 }}
+                formatter={(value, name) => [name === 'Fuel €/L' ? money(asNumber(value)) : `${num(asNumber(value))} L/100km`, name]}
               />
               <Legend />
               <Line
