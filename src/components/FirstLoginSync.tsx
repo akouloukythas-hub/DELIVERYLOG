@@ -1,39 +1,62 @@
 import { useAuth } from '@clerk/clerk-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getClerkSupabaseToken } from '../lib/clerkToken'
 
+// Module-level: survives StrictMode remount (refs reset) so we don't double-fire sync.
+const autoSyncedUserIds = new Set<string>()
+let inFlightSync: Promise<void> | null = null
+
 export function FirstLoginSync() {
-  const { getToken, isLoaded, isSignedIn } = useAuth()
+  const { getToken, isLoaded, isSignedIn, userId } = useAuth()
   const queryClient = useQueryClient()
-  const startedRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
 
   const runSync = useCallback(async () => {
+    if (inFlightSync) {
+      setIsSyncing(true)
+      try {
+        await inFlightSync
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Sync failed')
+      } finally {
+        setIsSyncing(false)
+      }
+      return
+    }
+
     setIsSyncing(true)
     setError(null)
-    try {
-      const token = await getClerkSupabaseToken(getToken)
-      if (!token) throw new Error('Missing session token')
+    inFlightSync = (async () => {
+      try {
+        const token = await getClerkSupabaseToken(getToken)
+        if (!token) throw new Error('Missing session token')
 
-      const resp = await fetch('/api/clerk-sync', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      })
+        const resp = await fetch('/api/clerk-sync', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        })
 
-      if (!resp.ok) {
-        const body = (await resp.json().catch(() => null)) as
-          | { error?: string }
-          | null
-        throw new Error(body?.error ?? `Sync failed (${resp.status})`)
+        if (!resp.ok) {
+          const body = (await resp.json().catch(() => null)) as
+            | { error?: string }
+            | null
+          throw new Error(body?.error ?? `Sync failed (${resp.status})`)
+        }
+
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['db_user_id'] }),
+          queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
+          queryClient.invalidateQueries({ queryKey: ['work_entries'] }),
+        ])
+      } finally {
+        inFlightSync = null
       }
+    })()
 
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['db_user_id'] }),
-        queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
-        queryClient.invalidateQueries({ queryKey: ['work_entries'] }),
-      ])
+    try {
+      await inFlightSync
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Sync failed')
     } finally {
@@ -42,11 +65,11 @@ export function FirstLoginSync() {
   }, [getToken, queryClient])
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn) return
-    if (startedRef.current) return
-    startedRef.current = true
+    if (!isLoaded || !isSignedIn || !userId) return
+    if (autoSyncedUserIds.has(userId)) return
+    autoSyncedUserIds.add(userId)
     void runSync()
-  }, [isLoaded, isSignedIn, runSync])
+  }, [isLoaded, isSignedIn, userId, runSync])
 
   if (!error) return null
 

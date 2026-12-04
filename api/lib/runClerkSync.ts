@@ -40,8 +40,9 @@ export async function runClerkSync(opts: {
   if (!token) throw new ClerkSyncHttpError(401, 'Missing bearer token')
 
   const secretKey = requireEnv(opts.env, 'CLERK_SECRET_KEY')
-  const verified = await verifyToken(token, { secretKey })
-  const claims = verified.payload as unknown as Claims
+  // @clerk/backend verifyToken resolves to JwtPayload directly (not { payload }).
+  const claims = (await verifyToken(token, { secretKey })) as unknown as Claims
+  if (!claims?.sub) throw new ClerkSyncHttpError(401, 'Invalid token claims')
 
   const supabaseUrl = requireEnv(opts.env, 'SUPABASE_URL')
   const serviceRole = requireEnv(opts.env, 'SUPABASE_SERVICE_ROLE_KEY')
@@ -100,9 +101,29 @@ export async function runClerkSync(opts: {
       .single()
 
     if (inserted.error) {
-      throw new ClerkSyncHttpError(500, inserted.error.message)
+      // Concurrent syncs can race; unique index (type=personal, owner) → re-select.
+      if (inserted.error.code === '23505') {
+        const retry = await supabase
+          .from('workspaces')
+          .select('id')
+          .eq('type', 'personal')
+          .eq('owner_user_id', userId)
+          .limit(1)
+          .maybeSingle()
+
+        if (retry.error) {
+          throw new ClerkSyncHttpError(500, retry.error.message)
+        }
+        if (!retry.data?.id) {
+          throw new ClerkSyncHttpError(500, inserted.error.message)
+        }
+        personalWorkspaceId = retry.data.id as string
+      } else {
+        throw new ClerkSyncHttpError(500, inserted.error.message)
+      }
+    } else {
+      personalWorkspaceId = inserted.data.id as string
     }
-    personalWorkspaceId = inserted.data.id as string
   }
 
   const personalMember = await supabase.from('workspace_members').upsert(

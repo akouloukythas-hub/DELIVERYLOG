@@ -146,12 +146,13 @@ export function DashboardPage() {
         : 'Failed to load entries')) ||
     null
 
+  // Missing user/workspace after fetch = sync still racing, not a hard failure.
   const workspaceNotReady =
     !bootstrapError &&
-    !workspaceId &&
     !workspaceQuery.isLoading &&
     !dbUserId.isLoading &&
-    (workspaceQuery.isFetched || dbUserId.isFetched)
+    dbUserId.isFetched &&
+    (!dbUserId.data || !workspaceId)
 
   const dailySeries = useMemo(() => {
     const map = new Map<string, { date: string; total: number; tips: number }>()

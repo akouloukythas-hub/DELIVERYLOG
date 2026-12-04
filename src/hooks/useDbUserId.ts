@@ -10,13 +10,14 @@ export function useDbUserId() {
     queryKey: ['db_user_id'],
     enabled: isLoaded && !!user?.id,
     queryFn: async () => {
+      // maybeSingle: first-login races FirstLoginSync; 0 rows is "not ready", not an error.
       const { data, error } = await supabase
         .from('users')
         .select('id')
-        .single()
+        .maybeSingle()
 
       if (error) throw new Error(error.message)
-      return data.id as string
+      return (data?.id as string | undefined) ?? null
     },
   })
 }
