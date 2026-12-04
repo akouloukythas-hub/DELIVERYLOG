@@ -18,7 +18,10 @@ import {
   YAxis,
 } from 'recharts'
 import { format, parseISO, startOfISOWeek, subDays } from 'date-fns'
+import { QueryErrorBanner } from '../components/QueryErrorBanner'
+import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useAnalytics } from '../hooks/useAnalytics'
+import { useDbUserId } from '../hooks/useDbUserId'
 import { useWorkEntries } from '../hooks/useWorkEntries'
 import type { WorkEntryRow } from '../lib/types'
 
@@ -120,9 +123,35 @@ function ChartCard({
 export function DashboardPage() {
   const analytics = useAnalytics()
   const since30 = subDays(new Date(), 30)
-  const entriesQuery = useWorkEntries({ startDate: since30 }).listQuery
+  const { workspaceId, listQuery: entriesQuery } = useWorkEntries({
+    startDate: since30,
+  })
+  const workspaceQuery = useActiveWorkspaceId()
+  const dbUserId = useDbUserId()
 
   const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
+
+  const bootstrapError =
+    (dbUserId.isError &&
+      (dbUserId.error instanceof Error
+        ? dbUserId.error.message
+        : 'User lookup failed')) ||
+    (workspaceQuery.isError &&
+      (workspaceQuery.error instanceof Error
+        ? workspaceQuery.error.message
+        : 'Workspace lookup failed')) ||
+    (entriesQuery.isError &&
+      (entriesQuery.error instanceof Error
+        ? entriesQuery.error.message
+        : 'Failed to load entries')) ||
+    null
+
+  const workspaceNotReady =
+    !bootstrapError &&
+    !workspaceId &&
+    !workspaceQuery.isLoading &&
+    !dbUserId.isLoading &&
+    (workspaceQuery.isFetched || dbUserId.isFetched)
 
   const dailySeries = useMemo(() => {
     const map = new Map<string, { date: string; total: number; tips: number }>()
@@ -226,6 +255,16 @@ export function DashboardPage() {
           </div>
         </div>
       </header>
+
+      {bootstrapError ? (
+        <QueryErrorBanner title="Could not load data" message={bootstrapError} />
+      ) : null}
+      {workspaceNotReady ? (
+        <QueryErrorBanner
+          title="Workspace not ready"
+          message="Δεν βρέθηκε workspace για τον λογαριασμό σου. Έλεγξε το Account sync (και Retry) πριν συνεχίσεις."
+        />
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard

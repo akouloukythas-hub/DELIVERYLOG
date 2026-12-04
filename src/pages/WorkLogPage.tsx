@@ -8,7 +8,9 @@ import {
   startOfMonth,
 } from 'date-fns'
 import { toast } from 'sonner'
+import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import type { WorkEntryRow } from '../lib/types'
+import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useDbUserId } from '../hooks/useDbUserId'
 import { useWorkEntries } from '../hooks/useWorkEntries'
 
@@ -78,6 +80,29 @@ export function WorkLogPage() {
     })
 
   const dbUserId = useDbUserId()
+  const workspaceQuery = useActiveWorkspaceId()
+
+  const bootstrapError =
+    (dbUserId.isError &&
+      (dbUserId.error instanceof Error
+        ? dbUserId.error.message
+        : 'User lookup failed')) ||
+    (workspaceQuery.isError &&
+      (workspaceQuery.error instanceof Error
+        ? workspaceQuery.error.message
+        : 'Workspace lookup failed')) ||
+    (listQuery.isError &&
+      (listQuery.error instanceof Error
+        ? listQuery.error.message
+        : 'Failed to load entries')) ||
+    null
+
+  const workspaceNotReady =
+    !bootstrapError &&
+    !workspaceId &&
+    !workspaceQuery.isLoading &&
+    !dbUserId.isLoading &&
+    (workspaceQuery.isFetched || dbUserId.isFetched)
 
   const buckets = useMemo(() => {
     const entries = listQuery.data ?? []
@@ -215,12 +240,22 @@ export function WorkLogPage() {
         </div>
       </header>
 
+      {bootstrapError ? (
+        <QueryErrorBanner title="Could not load work log" message={bootstrapError} />
+      ) : null}
+      {workspaceNotReady ? (
+        <QueryErrorBanner
+          title="Workspace not ready"
+          message="Δεν βρέθηκε workspace. Ολοκλήρωσε / κάνε Retry στο Account sync και ξαναφόρτωσε."
+        />
+      ) : null}
+
       {listQuery.isLoading ? (
         <div className="app-card p-4">
           <div className="h-4 w-40 rounded bg-white/5" />
           <div className="mt-3 h-40 rounded-lg bg-white/5" />
         </div>
-      ) : buckets.length === 0 ? (
+      ) : bootstrapError || workspaceNotReady ? null : buckets.length === 0 ? (
         <div className="app-card p-8 text-center">
           <div className="text-3xl">🧾</div>
           <div className="mt-3 text-lg font-semibold">No entries for this period</div>

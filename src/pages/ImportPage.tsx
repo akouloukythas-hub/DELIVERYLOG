@@ -1,5 +1,6 @@
 import Papa, { type ParseResult } from 'papaparse'
 import { useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
@@ -104,6 +105,7 @@ function chunk<T>(arr: T[], size: number) {
 
 export function ImportPage() {
   const supabase = useSupabase()
+  const queryClient = useQueryClient()
   const { workspaceId } = useActiveWorkspaceId()
   const dbUserId = useDbUserId()
 
@@ -214,11 +216,20 @@ export function ImportPage() {
 
   async function runImport() {
     if (!rows || rows.length === 0) return
-    if (!workspaceId) return
+    if (!workspaceId) {
+      toast.error('Workspace not ready — ολο πρώτα το Account sync')
+      return
+    }
     const userId = dbUserId.data
-    if (!userId) return
+    if (!userId) {
+      toast.error('User not synced yet — ολο πρώτα το Account sync')
+      return
+    }
     const dateHeader = mapping.date
-    if (!dateHeader) return
+    if (!dateHeader) {
+      toast.error('Map the Date column before importing')
+      return
+    }
 
     setIsImporting(true)
     try {
@@ -268,6 +279,7 @@ export function ImportPage() {
         toast.message(`Imported ${done}/${cleaned.length}`)
       }
 
+      await queryClient.invalidateQueries({ queryKey: ['work_entries'] })
       toast.success(`Import complete: ${cleaned.length} rows`)
       setRows(null)
       setHeaders([])
