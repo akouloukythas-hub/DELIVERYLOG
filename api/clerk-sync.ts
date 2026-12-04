@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { ClerkSyncHttpError, runClerkSync } from './lib/runClerkSync'
+import { ClerkSyncHttpError, runClerkSync } from './lib/runClerkSync.js'
 
 function isClerkSyncHttpError(e: unknown): e is ClerkSyncHttpError {
   return (
