@@ -1,7 +1,6 @@
 import { useAuth } from '@clerk/clerk-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { getClerkSupabaseToken } from '../lib/clerkToken'
 
 // Module-level: survives StrictMode remount (refs reset) so we don't double-fire sync.
 const autoSyncedUserIds = new Set<string>()
@@ -30,7 +29,9 @@ export function FirstLoginSync() {
     setError(null)
     inFlightSync = (async () => {
       try {
-        const token = await getClerkSupabaseToken(getToken)
+        // Use the default Clerk session JWT (not the Supabase template) so
+        // /api/clerk-sync can verify sub / org_id with @clerk/backend.
+        const token = await getToken()
         if (!token) throw new Error('Missing session token')
 
         const resp = await fetch('/api/clerk-sync', {
