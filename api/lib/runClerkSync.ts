@@ -1,13 +1,11 @@
-import { verifyToken } from '@clerk/backend'
 import { createClient } from '@supabase/supabase-js'
+import {
+  ClerkSyncHttpError,
+  requireEnv,
+  verifyClerkBearer,
+} from './verifyClerkBearer.js'
 
-type Claims = {
-  sub: string
-  org_id?: string
-  orgId?: string
-  email?: string
-  name?: string
-}
+export { ClerkSyncHttpError } from './verifyClerkBearer.js'
 
 export type ClerkSyncOk = {
   ok: true
@@ -16,109 +14,11 @@ export type ClerkSyncOk = {
   orgWorkspaceId: string | null
 }
 
-export class ClerkSyncHttpError extends Error {
-  status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.name = 'ClerkSyncHttpError'
-    this.status = status
-  }
-}
-
-function requireEnv(env: Record<string, string | undefined>, name: string): string {
-  const v = env[name]
-  if (!v) throw new ClerkSyncHttpError(500, `Missing env: ${name}`)
-  return v
-}
-
-/** Vercel may pass Authorization as string | string[]. */
-function bearerTokenFromHeader(
-  authorizationHeader: string | string[] | undefined,
-): string | null {
-  const raw = Array.isArray(authorizationHeader)
-    ? authorizationHeader[0]
-    : authorizationHeader
-  if (!raw || typeof raw !== 'string') return null
-  const match = raw.match(/^Bearer\s+(.+)$/i)
-  const token = match?.[1]?.trim()
-  return token || null
-}
-
-function asClaimsRecord(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object') return null
-  return value as Record<string, unknown>
-}
-
-/**
- * @clerk/backend@3.x public `verifyToken` uses withLegacyReturn → JwtPayload.
- * Some import paths / versions expose `{ data, errors }` instead.
- * Never assume `.payload` (that shape is not returned; `.payload.sub` crashes).
- */
-function extractClaims(verified: unknown): Claims {
-  const root = asClaimsRecord(verified)
-  if (!root) {
-    throw new ClerkSyncHttpError(401, 'Invalid token: empty verification result')
-  }
-
-  // Prefer Result-style `{ data }` / accidental `{ payload }` only when nested has `sub`.
-  const nested =
-    asClaimsRecord(root.data) ??
-    asClaimsRecord(root.payload) ??
-    null
-
-  const candidate =
-    typeof root.sub === 'string'
-      ? root
-      : nested && typeof nested.sub === 'string'
-        ? nested
-        : null
-
-  if (!candidate || typeof candidate.sub !== 'string' || !candidate.sub) {
-    if (Array.isArray(root.errors) && root.errors.length > 0) {
-      const first = root.errors[0] as { message?: string } | string
-      const message =
-        typeof first === 'string'
-          ? first
-          : first?.message || 'Token verification failed'
-      throw new ClerkSyncHttpError(401, message)
-    }
-    throw new ClerkSyncHttpError(401, 'Invalid token claims: missing sub')
-  }
-
-  return {
-    sub: candidate.sub,
-    org_id:
-      typeof candidate.org_id === 'string' ? candidate.org_id : undefined,
-    orgId: typeof candidate.orgId === 'string' ? candidate.orgId : undefined,
-    email: typeof candidate.email === 'string' ? candidate.email : undefined,
-    name: typeof candidate.name === 'string' ? candidate.name : undefined,
-  }
-}
-
-async function verifyClerkToken(token: string, secretKey: string): Promise<Claims> {
-  let verified: unknown
-  try {
-    verified = await verifyToken(token, { secretKey })
-  } catch (e) {
-    const message =
-      e instanceof Error && e.message
-        ? e.message
-        : 'Token verification failed'
-    throw new ClerkSyncHttpError(401, message)
-  }
-  return extractClaims(verified)
-}
-
 export async function runClerkSync(opts: {
   authorizationHeader: string | string[] | undefined
   env: Record<string, string | undefined>
 }): Promise<ClerkSyncOk> {
-  const token = bearerTokenFromHeader(opts.authorizationHeader)
-  if (!token) throw new ClerkSyncHttpError(401, 'Missing bearer token')
-
-  const secretKey = requireEnv(opts.env, 'CLERK_SECRET_KEY')
-  const claims = await verifyClerkToken(token, secretKey)
+  const claims = await verifyClerkBearer(opts.authorizationHeader, opts.env)
 
   const supabaseUrl = requireEnv(opts.env, 'SUPABASE_URL')
   const serviceRole = requireEnv(opts.env, 'SUPABASE_SERVICE_ROLE_KEY')
@@ -127,7 +27,7 @@ export async function runClerkSync(opts: {
   })
 
   const clerkUserId = claims.sub
-  const orgId = claims.org_id ?? claims.orgId ?? null
+  const orgId = claims.orgId ?? null
 
   const upsertUser = await supabase
     .from('users')

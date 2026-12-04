@@ -30,7 +30,7 @@ export function FirstLoginSync() {
     inFlightSync = (async () => {
       try {
         // Use the default Clerk session JWT (not the Supabase template) so
-        // /api/clerk-sync can verify sub / org_id with @clerk/backend.
+        // /api/clerk-sync can verify sub / orgId with @clerk/backend.
         const token = await getToken()
         if (!token) throw new Error('Missing session token')
 

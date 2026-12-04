@@ -23,6 +23,6 @@
   "include": [
     "vite.config.ts",
     "vite-plugin-clerk-sync.ts",
-    "api/lib/runClerkSync.ts"
+    "api/**/*.ts"
   ]
 }

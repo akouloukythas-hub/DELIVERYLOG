@@ -13,6 +13,7 @@
     "@clerk/backend": "^3.4.6",
     "@clerk/clerk-react": "^5.61.6",
     "@clerk/themes": "^2.4.57",
+    "@google/genai": "^3.7.0",
     "@supabase/supabase-js": "^2.105.3",
     "@tanstack/react-query": "^5.100.9",
     "date-fns": "^4.1.0",
@@ -23,6 +24,7 @@
     "react-router-dom": "^7.15.0",
     "recharts": "^3.8.1",
     "sonner": "^2.0.7",
+    "xlsx": "^0.18.5",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -32,6 +34,7 @@
     "@types/papaparse": "^5.5.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@types/xlsx": "^0.0.35",
     "@vercel/node": "^5.7.15",
     "@vitejs/plugin-react": "^6.0.1",
     "autoprefixer": "^10.5.0",
