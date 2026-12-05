@@ -14,6 +14,10 @@ import type { WorkEntryRow } from '../lib/types'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useDbUserId } from '../hooks/useDbUserId'
 import { useWorkEntries } from '../hooks/useWorkEntries'
+import {
+  useWorkspaceSettings,
+  type WorkspaceSettings,
+} from '../hooks/useWorkspaceSettings'
 
 function money(n: number) {
   return new Intl.NumberFormat('el-GR', {
@@ -44,6 +48,7 @@ type EntryDraft = {
   orders: string
   fuel_liters: string
   fuel_price_per_liter: string
+  fuel_cost: string
   service_cost: string
   fixed_cost: string
 }
@@ -71,9 +76,39 @@ function createEmptyDraft(): EntryDraft {
     orders: '0',
     fuel_liters: '0',
     fuel_price_per_liter: '0',
+    fuel_cost: '',
     service_cost: '0',
     fixed_cost: '0',
   }
+}
+
+function settingNumber(value: number | string | null | undefined) {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) ? n : 0
+}
+
+function wageFromHours(
+  hoursRaw: string,
+  isHoliday: boolean,
+  settings: WorkspaceSettings | null | undefined,
+) {
+  const hours = Number(hoursRaw.trim() === '' ? 0 : hoursRaw)
+  if (!Number.isFinite(hours) || hours <= 0) return '0'
+  const base = settingNumber(settings?.default_hourly_rate)
+  const holiday = settingNumber(settings?.holiday_hourly_rate)
+  const allowance = settingNumber(settings?.default_fuel_allowance)
+  const rate = isHoliday && holiday > 0 ? holiday : base
+  if (!(rate > 0 || allowance > 0)) return null
+  return String(Math.round((hours * rate + allowance) * 100) / 100)
+}
+
+function litersFromFuelCost(costRaw: string, priceRaw: string) {
+  const cost = Number(costRaw)
+  const price = Number(priceRaw)
+  if (!Number.isFinite(cost) || !Number.isFinite(price) || price <= 0 || cost <= 0 || costRaw.trim() === '') {
+    return null
+  }
+  return String(Math.round((cost / price) * 1000) / 1000)
 }
 
 function parseNonNegative(raw: string, label: string): number {
@@ -92,6 +127,15 @@ export function WorkLogPage() {
   const [editing, setEditing] = useState<WorkEntryRow | null>(null)
   const [draft, setDraft] = useState<EntryDraft>(createEmptyDraft)
   const [entryPendingDelete, setEntryPendingDelete] = useState<WorkEntryRow | null>(null)
+  const [isHoliday, setIsHoliday] = useState(false)
+  const [wageTouched, setWageTouched] = useState(false)
+  const [isDefaultsOpen, setIsDefaultsOpen] = useState(false)
+  const [defaultsDraft, setDefaultsDraft] = useState({
+    default_hourly_rate: '0',
+    holiday_hourly_rate: '0',
+    default_fuel_allowance: '0',
+    default_platform: '',
+  })
 
   const monthDate = month ? parseISO(`${month}-01`) : undefined
   const startDate = monthDate ? startOfMonth(monthDate) : undefined
@@ -106,6 +150,8 @@ export function WorkLogPage() {
 
   const dbUserId = useDbUserId()
   const workspaceQuery = useActiveWorkspaceId()
+  const { query: settingsQuery, saveMutation: saveSettings } = useWorkspaceSettings()
+  const settings = settingsQuery.data
 
   const bootstrapError =
     (dbUserId.isError &&
@@ -150,12 +196,53 @@ export function WorkLogPage() {
 
   function openCreate() {
     setEditing(null)
-    setDraft(createEmptyDraft())
+    setIsHoliday(false)
+    setWageTouched(false)
+    setDraft({
+      ...createEmptyDraft(),
+      platform: settings?.default_platform ?? '',
+    })
     setIsModalOpen(true)
+  }
+
+  function openDefaults() {
+    setDefaultsDraft({
+      default_hourly_rate: String(settingNumber(settings?.default_hourly_rate)),
+      holiday_hourly_rate: String(settingNumber(settings?.holiday_hourly_rate)),
+      default_fuel_allowance: String(settingNumber(settings?.default_fuel_allowance)),
+      default_platform: settings?.default_platform ?? '',
+    })
+    setIsDefaultsOpen(true)
+  }
+
+  async function saveDefaults() {
+    try {
+      await saveSettings.mutateAsync({
+        default_hourly_rate: parseNonNegative(
+          defaultsDraft.default_hourly_rate,
+          'Base hourly rate',
+        ),
+        holiday_hourly_rate: parseNonNegative(
+          defaultsDraft.holiday_hourly_rate,
+          'Holiday hourly rate',
+        ),
+        default_fuel_allowance: parseNonNegative(
+          defaultsDraft.default_fuel_allowance,
+          'Daily fuel allowance',
+        ),
+        default_platform: defaultsDraft.default_platform.trim() || null,
+      })
+      toast.success('Defaults saved')
+      setIsDefaultsOpen(false)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save defaults')
+    }
   }
 
   function openEdit(e: WorkEntryRow) {
     setEditing(e)
+    setIsHoliday(false)
+    setWageTouched(true)
     setDraft({
       date: e.date,
       platform: e.platform ?? '',
@@ -166,10 +253,54 @@ export function WorkLogPage() {
       orders: String(e.orders ?? 0),
       fuel_liters: String(e.fuel_liters ?? 0),
       fuel_price_per_liter: String(e.fuel_price_per_liter ?? 0),
+      fuel_cost: '',
       service_cost: String(e.service_cost ?? 0),
       fixed_cost: String(e.fixed_cost ?? 0),
     })
     setIsModalOpen(true)
+  }
+
+  function applyRepo() {
+    setIsHoliday(false)
+    setWageTouched(false)
+    setDraft((d) => ({
+      ...d,
+      daily_wage: '0',
+      tips: '0',
+      hours: '0',
+      km: '0',
+      orders: '0',
+      fuel_liters: '0',
+      fuel_price_per_liter: '0',
+      fuel_cost: '',
+      service_cost: '0',
+      fixed_cost: '0',
+    }))
+  }
+
+  function updateDraft(key: keyof EntryDraft, value: string) {
+    if (key === 'daily_wage') setWageTouched(true)
+    setDraft((current) => {
+      const next = { ...current, [key]: value }
+      if (key === 'hours' && !editing && !wageTouched) {
+        const wage = wageFromHours(value, isHoliday, settings)
+        if (wage != null) next.daily_wage = wage
+      }
+      if (key === 'fuel_cost' || key === 'fuel_price_per_liter') {
+        const liters = litersFromFuelCost(next.fuel_cost, next.fuel_price_per_liter)
+        if (liters != null) next.fuel_liters = liters
+      }
+      return next
+    })
+  }
+
+  function toggleHoliday(checked: boolean) {
+    setIsHoliday(checked)
+    if (wageTouched || editing) return
+    setDraft((current) => {
+      const wage = wageFromHours(current.hours, checked, settings)
+      return wage == null ? current : { ...current, daily_wage: wage }
+    })
   }
 
   async function submitDraft() {
@@ -265,6 +396,13 @@ export function WorkLogPage() {
               />
             </div>
           </div>
+          <button
+            type="button"
+            onClick={openDefaults}
+            className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
+          >
+            Defaults
+          </button>
           <button
             onClick={openCreate}
             className="btn-primary px-4 py-2 text-sm font-medium"
@@ -473,10 +611,20 @@ export function WorkLogPage() {
             </div>
 
             <div className="mt-4 max-h-[70vh] space-y-4 overflow-auto pr-1">
+              {!editing ? (
+                <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+                  <input
+                    type="checkbox"
+                    checked={isHoliday}
+                    onChange={(e) => toggleHoliday(e.target.checked)}
+                  />
+                  Αργία / Holiday
+                </label>
+              ) : null}
               {([
                 { title: 'Shift basics', fields: [['date', 'Date', 'date'], ['platform', 'Platform', 'text'], ['hours', 'Hours', 'number'], ['orders', 'Orders', 'number']] },
                 { title: 'Earnings', fields: [['daily_wage', 'Daily wage', 'number'], ['tips', 'Tips', 'number']] },
-                { title: 'Vehicle & expenses', fields: [['km', 'Km', 'number'], ['fuel_liters', 'Fuel liters', 'number'], ['fuel_price_per_liter', 'Fuel €/L', 'number'], ['service_cost', 'Service cost', 'number'], ['fixed_cost', 'Fixed cost', 'number']] },
+                { title: 'Vehicle & expenses', fields: [['km', 'Km', 'number'], ['fuel_cost', 'Fuel cost (€)', 'number'], ['fuel_price_per_liter', 'Fuel €/L', 'number'], ['fuel_liters', 'Fuel liters', 'number'], ['service_cost', 'Service cost', 'number'], ['fixed_cost', 'Fixed cost', 'number']] },
               ] as const).map((group) => (
                 <div key={group.title} className="rounded-2xl bg-white/[0.03] p-3 ring-1 ring-white/10">
                   <div className="mb-3 text-xs font-medium uppercase tracking-[0.16em] text-[var(--muted)]">{group.title}</div>
@@ -495,11 +643,24 @@ export function WorkLogPage() {
                                 : 'any'
                               : undefined
                           }
-                          onChange={(e) =>
-                            setDraft((d) => ({ ...d, [key]: e.target.value }))
-                          }
+                          placeholder={key === 'fuel_cost' ? 'Optional' : undefined}
+                          onChange={(e) => updateDraft(key, e.target.value)}
                           className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)] focus:bg-black/20"
                         />
+                        {key === 'daily_wage' && !editing && !wageTouched
+                          ? (() => {
+                              const base = settingNumber(settings?.default_hourly_rate)
+                              const holiday = settingNumber(settings?.holiday_hourly_rate)
+                              const allowance = settingNumber(settings?.default_fuel_allowance)
+                              const rate = isHoliday && holiday > 0 ? holiday : base
+                              if (!(rate > 0 || allowance > 0)) return null
+                              return (
+                                <span className="text-[11px] text-[var(--muted2)]">
+                                  Auto · {rate.toFixed(2)} €/h + {allowance.toFixed(2)} € fuel
+                                </span>
+                              )
+                            })()
+                          : null}
                       </label>
                     ))}
                   </div>
@@ -507,7 +668,15 @@ export function WorkLogPage() {
               ))}
             </div>
 
-            <div className="mt-4 flex items-center justify-end gap-2">
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={applyRepo}
+                className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10"
+              >
+                Ρεπό
+              </button>
+              <div className="flex items-center gap-2">
               <button
                 onClick={() => setIsModalOpen(false)}
                 className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10"
@@ -521,6 +690,72 @@ export function WorkLogPage() {
                   updateMutation.isPending ||
                   dbUserId.isLoading
                 }
+                className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
+              >
+                Save
+              </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isDefaultsOpen ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
+          <div className="app-card w-full max-w-md p-5">
+            <div className="text-lg font-semibold">Shift defaults</div>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              Saved for this workspace and used on new entries.
+            </p>
+            <div className="mt-4 grid gap-3">
+              {(
+                [
+                  ['default_hourly_rate', 'Base hourly rate €/h'],
+                  ['holiday_hourly_rate', 'Holiday hourly rate €/h'],
+                  ['default_fuel_allowance', 'Daily fuel allowance €'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="grid gap-1 text-xs text-[var(--muted)]">
+                  <span>{label}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={defaultsDraft[key]}
+                    onChange={(e) =>
+                      setDefaultsDraft((current) => ({ ...current, [key]: e.target.value }))
+                    }
+                    className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)]"
+                  />
+                </label>
+              ))}
+              <label className="grid gap-1 text-xs text-[var(--muted)]">
+                <span>Default platform</span>
+                <input
+                  value={defaultsDraft.default_platform}
+                  onChange={(e) =>
+                    setDefaultsDraft((current) => ({
+                      ...current,
+                      default_platform: e.target.value,
+                    }))
+                  }
+                  placeholder="Come Up"
+                  className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)]"
+                />
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsDefaultsOpen(false)}
+                className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={saveDefaults}
+                disabled={saveSettings.isPending}
                 className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
               >
                 Save
