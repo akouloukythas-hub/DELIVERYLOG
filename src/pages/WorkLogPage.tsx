@@ -3,6 +3,7 @@ import {
   endOfMonth,
   format,
   getISOWeek,
+  getISOWeekYear,
   parseISO,
   startOfISOWeek,
   startOfMonth,
@@ -47,18 +48,41 @@ type EntryDraft = {
   fixed_cost: string
 }
 
-const emptyDraft: EntryDraft = {
-  date: format(new Date(), 'yyyy-MM-dd'),
-  platform: '',
-  daily_wage: '0',
-  tips: '0',
-  hours: '0',
-  km: '0',
-  orders: '0',
-  fuel_liters: '0',
-  fuel_price_per_liter: '0',
-  service_cost: '0',
-  fixed_cost: '0',
+const numericDraftFields: { key: keyof EntryDraft; label: string }[] = [
+  { key: 'daily_wage', label: 'Daily wage' },
+  { key: 'tips', label: 'Tips' },
+  { key: 'hours', label: 'Hours' },
+  { key: 'km', label: 'Km' },
+  { key: 'orders', label: 'Orders' },
+  { key: 'fuel_liters', label: 'Fuel liters' },
+  { key: 'fuel_price_per_liter', label: 'Fuel €/L' },
+  { key: 'service_cost', label: 'Service cost' },
+  { key: 'fixed_cost', label: 'Fixed cost' },
+]
+
+function createEmptyDraft(): EntryDraft {
+  return {
+    date: format(new Date(), 'yyyy-MM-dd'),
+    platform: '',
+    daily_wage: '0',
+    tips: '0',
+    hours: '0',
+    km: '0',
+    orders: '0',
+    fuel_liters: '0',
+    fuel_price_per_liter: '0',
+    service_cost: '0',
+    fixed_cost: '0',
+  }
+}
+
+function parseNonNegative(raw: string, label: string): number {
+  const trimmed = raw.trim()
+  const n = trimmed === '' ? 0 : Number(trimmed)
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`${label} must be a number greater than or equal to 0`)
+  }
+  return n
 }
 
 export function WorkLogPage() {
@@ -66,11 +90,12 @@ export function WorkLogPage() {
   const [platform, setPlatform] = useState<string>('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editing, setEditing] = useState<WorkEntryRow | null>(null)
-  const [draft, setDraft] = useState<EntryDraft>(emptyDraft)
+  const [draft, setDraft] = useState<EntryDraft>(createEmptyDraft)
   const [entryPendingDelete, setEntryPendingDelete] = useState<WorkEntryRow | null>(null)
 
-  const startDate = month ? startOfMonth(new Date(`${month}-01`)) : undefined
-  const endDate = month ? endOfMonth(new Date(`${month}-01`)) : undefined
+  const monthDate = month ? parseISO(`${month}-01`) : undefined
+  const startDate = monthDate ? startOfMonth(monthDate) : undefined
+  const endDate = monthDate ? endOfMonth(monthDate) : undefined
 
   const { workspaceId, listQuery, createMutation, updateMutation, deleteMutation } =
     useWorkEntries({
@@ -112,7 +137,7 @@ export function WorkLogPage() {
     for (const e of entries) {
       const d = parseISO(e.date)
       const week = getISOWeek(d)
-      const year = d.getUTCFullYear()
+      const year = getISOWeekYear(d)
       const key = `${year}-W${String(week).padStart(2, '0')}`
       const start = startOfISOWeek(d)
       const existing = map.get(key)
@@ -125,7 +150,7 @@ export function WorkLogPage() {
 
   function openCreate() {
     setEditing(null)
-    setDraft(emptyDraft)
+    setDraft(createEmptyDraft())
     setIsModalOpen(true)
   }
 
@@ -152,21 +177,29 @@ export function WorkLogPage() {
       if (!workspaceId) throw new Error('Workspace not ready')
       const userId = dbUserId.data
       if (!userId) throw new Error('User not synced yet')
+      if (!draft.date.trim()) throw new Error('Date is required')
+
+      const numbers = Object.fromEntries(
+        numericDraftFields.map(({ key, label }) => [
+          key,
+          parseNonNegative(draft[key], label),
+        ]),
+      ) as Record<(typeof numericDraftFields)[number]['key'], number>
 
       const payload: EntryPayload = {
         workspace_id: workspaceId,
         user_id: userId,
         date: draft.date,
         platform: draft.platform.trim() || null,
-        daily_wage: Number(draft.daily_wage || 0),
-        tips: Number(draft.tips || 0),
-        hours: Number(draft.hours || 0),
-        km: Number(draft.km || 0),
-        orders: Math.trunc(Number(draft.orders || 0)),
-        fuel_liters: Number(draft.fuel_liters || 0),
-        fuel_price_per_liter: Number(draft.fuel_price_per_liter || 0),
-        service_cost: Number(draft.service_cost || 0),
-        fixed_cost: Number(draft.fixed_cost || 0),
+        daily_wage: numbers.daily_wage,
+        tips: numbers.tips,
+        hours: numbers.hours,
+        km: numbers.km,
+        orders: Math.trunc(numbers.orders),
+        fuel_liters: numbers.fuel_liters,
+        fuel_price_per_liter: numbers.fuel_price_per_liter,
+        service_cost: numbers.service_cost,
+        fixed_cost: numbers.fixed_cost,
       }
 
       if (editing) {
@@ -261,7 +294,7 @@ export function WorkLogPage() {
           <div className="text-3xl">🧾</div>
           <div className="mt-3 text-lg font-semibold">No entries for this period</div>
           <p className="mx-auto mt-2 max-w-md text-sm text-[var(--muted)]">
-            Add a shift manually or import a CSV to start building your delivery history.
+            Add a shift manually or import a CSV or Excel file to start building your delivery history.
           </p>
           <button onClick={openCreate} className="btn-primary mt-5 px-4 py-2 text-sm font-medium">
             Add first entry
@@ -454,6 +487,14 @@ export function WorkLogPage() {
                         <input
                           type={type}
                           value={draft[key]}
+                          min={type === 'number' ? 0 : undefined}
+                          step={
+                            type === 'number'
+                              ? key === 'orders'
+                                ? '1'
+                                : 'any'
+                              : undefined
+                          }
                           onChange={(e) =>
                             setDraft((d) => ({ ...d, [key]: e.target.value }))
                           }
