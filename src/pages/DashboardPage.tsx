@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Area,
@@ -17,13 +17,27 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { format, parseISO, startOfISOWeek, subDays } from 'date-fns'
+import { format, parseISO, startOfISOWeek } from 'date-fns'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useAnalytics } from '../hooks/useAnalytics'
 import { useDbUserId } from '../hooks/useDbUserId'
-import { useWorkEntries } from '../hooks/useWorkEntries'
+import {
+  getDefaultCustomRange,
+  resolveDashboardPeriod,
+  type CustomDateRange,
+  type DashboardPeriod,
+  type ResolvedDashboardPeriod,
+} from '../lib/dashboardPeriod'
 import type { WorkEntryRow } from '../lib/types'
+
+const PERIODS: { id: DashboardPeriod; label: string }[] = [
+  { id: 'day', label: 'Ημερήσια' },
+  { id: 'week', label: 'Εβδομαδιαία' },
+  { id: 'month', label: 'Μηνιαία' },
+  { id: 'year', label: 'Ετήσια' },
+  { id: 'custom', label: 'Προσαρμογή' },
+]
 
 function money(n: number) {
   return new Intl.NumberFormat('el-GR', {
@@ -83,12 +97,14 @@ function ChartCard({
   children,
   isLoading,
   empty,
+  rangeLabel,
 }: {
   title: string
   subtitle: string
   children: React.ReactNode
   isLoading: boolean
   empty: boolean
+  rangeLabel: string
 }) {
   return (
     <div className="app-card p-4">
@@ -98,7 +114,7 @@ function ChartCard({
           <div className="mt-1 text-xs text-[var(--muted2)]">{subtitle}</div>
         </div>
         <div className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-[var(--muted2)] ring-1 ring-white/10">
-          {isLoading ? 'Loading' : empty ? 'No data' : '30d'}
+          {isLoading ? 'Loading' : empty ? 'No data' : rangeLabel}
         </div>
       </div>
       <div className="mt-4 h-64">
@@ -121,15 +137,46 @@ function ChartCard({
 }
 
 export function DashboardPage() {
-  const analytics = useAnalytics()
-  const since30 = subDays(new Date(), 30)
-  const { workspaceId, listQuery: entriesQuery } = useWorkEntries({
-    startDate: since30,
+  const [period, setPeriod] = useState<DashboardPeriod>('month')
+  const [customRange, setCustomRange] = useState<CustomDateRange>(getDefaultCustomRange)
+  const [committedPeriod, setCommittedPeriod] = useState<ResolvedDashboardPeriod>(() => {
+    const resolved = resolveDashboardPeriod('month')
+    if (!resolved) throw new Error('Month period failed to resolve')
+    return resolved
+  })
+
+  useEffect(() => {
+    const next = resolveDashboardPeriod(period, customRange)
+    if (!next) return
+    setCommittedPeriod((current) =>
+      current.startDate === next.startDate &&
+      current.endDate === next.endDate &&
+      current.label === next.label &&
+      current.shortLabel === next.shortLabel
+        ? current
+        : next,
+    )
+  }, [period, customRange])
+
+  const analytics = useAnalytics({
+    startDate: committedPeriod.startDate,
+    endDate: committedPeriod.endDate,
   })
   const workspaceQuery = useActiveWorkspaceId()
   const dbUserId = useDbUserId()
+  const workspaceId = workspaceQuery.workspaceId
+  const entriesQuery = analytics.query
 
-  const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
+  const entries = analytics.entries
+
+  const customError =
+    period !== 'custom'
+      ? null
+      : !customRange.from || !customRange.to
+        ? 'Επιλέξτε και τις δύο ημερομηνίες'
+        : customRange.from > customRange.to
+          ? 'Η έναρξη πρέπει να είναι πριν ή ίση με τη λήξη'
+          : null
 
   const bootstrapError =
     (dbUserId.isError &&
@@ -221,16 +268,67 @@ export function DashboardPage() {
       }))
   }, [entries])
 
-  const isLoading = analytics.query.isLoading || entriesQuery.isLoading
+  const isLoading = entriesQuery.isLoading
   const isEmpty = entries.length === 0
 
   return (
     <section className="space-y-6">
       <header className="app-card overflow-hidden p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">
-              Last 30 days overview
+          <div className="min-w-0 flex-1">
+            <div role="group" aria-label="Περίοδος" className="flex flex-wrap gap-2">
+              {PERIODS.map((item) => {
+                const selected = period === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setPeriod(item.id)}
+                    className={
+                      selected
+                        ? 'btn-primary px-3 py-2 text-sm font-medium'
+                        : 'btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]'
+                    }
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+            {period === 'custom' ? (
+              <div className="mt-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                    Από
+                    <input
+                      type="date"
+                      value={customRange.from}
+                      onChange={(event) =>
+                        setCustomRange((current) => ({ ...current, from: event.target.value }))
+                      }
+                      className="rounded-md bg-transparent px-2 py-1 text-sm ring-1 ring-[var(--border)]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                    Έως
+                    <input
+                      type="date"
+                      value={customRange.to}
+                      onChange={(event) =>
+                        setCustomRange((current) => ({ ...current, to: event.target.value }))
+                      }
+                      className="rounded-md bg-transparent px-2 py-1 text-sm ring-1 ring-[var(--border)]"
+                    />
+                  </label>
+                </div>
+                {customError ? (
+                  <p className="mt-2 text-xs text-[var(--danger)]">{customError}</p>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="mt-4 text-xs font-medium tracking-[0.04em] text-[var(--brand)]">
+              {committedPeriod.label}
             </div>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight">Dashboard</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
@@ -252,7 +350,7 @@ export function DashboardPage() {
               ? 'Loading your delivery performance…'
               : isEmpty
                 ? 'Start by adding your first shift or importing a CSV.'
-                : `You made ${money(analytics.totalComp)} net from ${num(analytics.totalOrders)} orders in the last 30 days.`}
+                : `You made ${money(analytics.totalComp)} net from ${num(analytics.totalOrders)} orders. ${committedPeriod.label}.`}
           </div>
         </div>
       </header>
@@ -303,11 +401,17 @@ export function DashboardPage() {
           subtitle="Track gross earnings and tips over time."
           isLoading={isLoading}
           empty={isEmpty}
+          rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={dailySeries}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="date" tick={{ fill: '#a1a1aa', fontSize: 12 }} />
+              <XAxis
+                dataKey="date"
+                minTickGap={24}
+                interval="preserveStartEnd"
+                tick={{ fill: '#a1a1aa', fontSize: 12 }}
+              />
               <YAxis tick={{ fill: '#a1a1aa', fontSize: 12 }} />
               <Tooltip
                 contentStyle={{
@@ -324,6 +428,7 @@ export function DashboardPage() {
                 name="Total"
                 stroke="#c084fc"
                 fill="rgba(192,132,252,0.18)"
+                dot={dailySeries.length === 1 ? { r: 4 } : false}
               />
               <Area
                 type="monotone"
@@ -331,16 +436,28 @@ export function DashboardPage() {
                 name="Tips"
                 stroke="#60a5fa"
                 fill="rgba(96,165,250,0.14)"
+                dot={dailySeries.length === 1 ? { r: 4 } : false}
               />
             </AreaChart>
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title="Hours by weekday" subtitle="Spot your busiest delivery days." isLoading={isLoading} empty={isEmpty}>
+        <ChartCard
+          title="Hours by weekday"
+          subtitle="Spot your busiest delivery days."
+          isLoading={isLoading}
+          empty={isEmpty}
+          rangeLabel={committedPeriod.shortLabel}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={weekdaySeries}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="day" tick={{ fill: '#a1a1aa', fontSize: 12 }} />
+              <XAxis
+                dataKey="day"
+                minTickGap={24}
+                interval="preserveStartEnd"
+                tick={{ fill: '#a1a1aa', fontSize: 12 }}
+              />
               <YAxis tick={{ fill: '#a1a1aa', fontSize: 12 }} />
               <Tooltip
                 contentStyle={{
@@ -360,6 +477,7 @@ export function DashboardPage() {
           subtitle="Understand which platforms drive your income."
           isLoading={isLoading}
           empty={isEmpty}
+          rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
@@ -391,11 +509,17 @@ export function DashboardPage() {
           subtitle="Compare fuel price with vehicle consumption."
           isLoading={isLoading}
           empty={isEmpty}
+          rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={fuelWeeklySeries}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="week" tick={{ fill: '#a1a1aa', fontSize: 12 }} />
+              <XAxis
+                dataKey="week"
+                minTickGap={24}
+                interval="preserveStartEnd"
+                tick={{ fill: '#a1a1aa', fontSize: 12 }}
+              />
               <YAxis tick={{ fill: '#a1a1aa', fontSize: 12 }} />
               <Tooltip
                 contentStyle={{
@@ -411,14 +535,14 @@ export function DashboardPage() {
                 dataKey="fuelPrice"
                 name="Fuel €/L"
                 stroke="#60a5fa"
-                dot={false}
+                dot={fuelWeeklySeries.length === 1 ? { r: 4 } : false}
               />
               <Line
                 type="monotone"
                 dataKey="consumption"
                 name="L/100km"
                 stroke="#c084fc"
-                dot={false}
+                dot={fuelWeeklySeries.length === 1 ? { r: 4 } : false}
               />
             </LineChart>
           </ResponsiveContainer>

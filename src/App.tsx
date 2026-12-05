@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
 import { AuthGate } from './components/AuthGate'
+import { ClearQueryCacheOnAuthChange } from './components/ClearQueryCacheOnAuthChange'
 import { FirstLoginSync } from './components/FirstLoginSync'
 import { DashboardPage } from './pages/DashboardPage'
 import { ImportPage } from './pages/ImportPage'
@@ -9,6 +10,7 @@ import { WorkLogPage } from './pages/WorkLogPage'
 export default function App() {
   return (
     <AppShell>
+      <ClearQueryCacheOnAuthChange />
       <AuthGate>
         <FirstLoginSync />
         <Routes>

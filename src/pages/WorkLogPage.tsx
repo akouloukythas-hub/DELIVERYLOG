@@ -138,8 +138,8 @@ export function WorkLogPage() {
   })
 
   const monthDate = month ? parseISO(`${month}-01`) : undefined
-  const startDate = monthDate ? startOfMonth(monthDate) : undefined
-  const endDate = monthDate ? endOfMonth(monthDate) : undefined
+  const startDate = monthDate ? format(startOfMonth(monthDate), 'yyyy-MM-dd') : undefined
+  const endDate = monthDate ? format(endOfMonth(monthDate), 'yyyy-MM-dd') : undefined
 
   const { workspaceId, listQuery, createMutation, updateMutation, deleteMutation } =
     useWorkEntries({

@@ -1,3 +1,4 @@
+import { useAuth } from '@clerk/clerk-react'
 import { useQuery } from '@tanstack/react-query'
 import { useWorkspace } from './useWorkspace'
 import { useSupabase } from './useSupabase'
@@ -6,10 +7,11 @@ import type { WorkspaceRow } from '../lib/types'
 export function useActiveWorkspaceId() {
   const supabase = useSupabase()
   const workspace = useWorkspace()
+  const { userId } = useAuth()
 
   const workspacesQuery = useQuery({
-    queryKey: ['workspaces'],
-    enabled: !!workspace,
+    queryKey: ['workspaces', userId ?? null],
+    enabled: !!workspace && !!userId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('workspaces')

@@ -1,3 +1,4 @@
+import { useAuth } from '@clerk/clerk-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useActiveWorkspaceId } from './useActiveWorkspaceId'
 import { useSupabase } from './useSupabase'
@@ -21,11 +22,12 @@ export type WorkspaceSettingsInput = {
 export function useWorkspaceSettings() {
   const supabase = useSupabase()
   const queryClient = useQueryClient()
+  const { userId } = useAuth()
   const { workspaceId } = useActiveWorkspaceId()
 
   const query = useQuery({
-    queryKey: ['workspace_settings', workspaceId],
-    enabled: !!workspaceId,
+    queryKey: ['workspace_settings', userId ?? null, workspaceId],
+    enabled: !!workspaceId && !!userId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('workspace_settings')
@@ -66,7 +68,7 @@ export function useWorkspaceSettings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ['workspace_settings', workspaceId],
+        queryKey: ['workspace_settings', userId ?? null, workspaceId],
       })
     },
   })

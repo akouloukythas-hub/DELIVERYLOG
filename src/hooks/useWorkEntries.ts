@@ -1,45 +1,62 @@
+import { useAuth } from '@clerk/clerk-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { formatISO } from 'date-fns'
 import { useSupabase } from './useSupabase'
 import { useActiveWorkspaceId } from './useActiveWorkspaceId'
 import type { WorkEntryRow } from '../lib/types'
 
 export type WorkEntriesFilter = {
-  startDate?: Date
-  endDate?: Date
+  startDate?: string
+  endDate?: string
   platform?: string
 }
 
-function toISODate(d: Date) {
-  return formatISO(d, { representation: 'date' })
-}
+const PAGE_SIZE = 1000
+const MAX_ROWS = 20000
 
 export function useWorkEntries(filter: WorkEntriesFilter = {}) {
   const supabase = useSupabase()
   const qc = useQueryClient()
+  const { userId } = useAuth()
   const { workspaceId } = useActiveWorkspaceId()
 
-  const start = filter.startDate ? toISODate(filter.startDate) : null
-  const end = filter.endDate ? toISODate(filter.endDate) : null
+  const start = filter.startDate || null
+  const end = filter.endDate || null
   const platform = filter.platform ?? null
 
   const listQuery = useQuery({
-    queryKey: ['work_entries', { workspaceId, start, end, platform }],
-    enabled: !!workspaceId,
+    queryKey: ['work_entries', userId ?? null, { workspaceId, start, end, platform }],
+    enabled: !!workspaceId && !!userId,
     queryFn: async () => {
-      let q = supabase
-        .from('work_entries')
-        .select('*')
-        .eq('workspace_id', workspaceId!)
-        .order('date', { ascending: false })
+      const rows: WorkEntryRow[] = []
+      const seen = new Set<string>()
+      let from = 0
 
-      if (start) q = q.gte('date', start)
-      if (end) q = q.lte('date', end)
-      if (platform) q = q.eq('platform', platform)
+      for (;;) {
+        let q = supabase
+          .from('work_entries')
+          .select('*')
+          .eq('workspace_id', workspaceId!)
 
-      const { data, error } = await q
-      if (error) throw new Error(error.message)
-      return (data ?? []) as WorkEntryRow[]
+        if (start) q = q.gte('date', start)
+        if (end) q = q.lte('date', end)
+        if (platform) q = q.eq('platform', platform)
+
+        const { data, error } = await q
+          .order('date', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1)
+
+        if (error) throw new Error(error.message)
+        const page = (data ?? []) as WorkEntryRow[]
+        const fresh = page.filter((row) => !seen.has(row.id))
+        if (fresh.length === 0) break
+        for (const row of fresh) seen.add(row.id)
+        rows.push(...fresh)
+        if (page.length < PAGE_SIZE || rows.length >= MAX_ROWS) break
+        from += PAGE_SIZE
+      }
+
+      return rows
     },
   })
 
