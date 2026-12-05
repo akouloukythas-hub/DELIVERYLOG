@@ -263,7 +263,7 @@ function classifyAgainstExisting(
   return { newRows, updatedRows, unchangedCount }
 }
 
-export function ImportPage() {
+export function ImportPage({ embedded = false }: { embedded?: boolean } = {}) {
   const supabase = useSupabase()
   const queryClient = useQueryClient()
   const { getToken } = useAuth()
@@ -606,16 +606,18 @@ export function ImportPage() {
 
   return (
     <section className="space-y-6">
-      <header className="app-card p-5">
-        <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">
-          Guided import
-        </div>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">Import</h1>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-          Bring CSV or Excel into WorkTrack with rule + AI mapping, validation,
-          and a readable preview before anything is saved.
-        </p>
-      </header>
+      {embedded ? null : (
+        <header className="app-card p-5">
+          <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">
+            Guided import
+          </div>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">Import</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--muted)]">
+            Bring CSV or Excel into WorkTrack with rule + AI mapping, validation,
+            and a readable preview before anything is saved.
+          </p>
+        </header>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         {['1 Upload file', '2 Map fields', '3 Validate & import'].map(

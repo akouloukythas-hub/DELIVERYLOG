@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  CalendarBlank,
   ChartBar,
+  CaretLeft,
+  CaretRight,
   CurrencyEur,
   HandCoins,
   Package,
@@ -22,11 +25,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { addMonths, differenceInCalendarDays, format, parseISO, startOfMonth } from 'date-fns'
+import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { usePageChrome } from '../components/PageChrome'
 import { cn } from '../lib/utils'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
+import { DeltaPill } from '../components/ui/DeltaPill'
+import { MetricValue } from '../components/ui/MetricValue'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import {
   entryFuelCost,
@@ -40,7 +45,8 @@ import {
   getDefaultCustomRange,
   previousDashboardPeriod,
   resolveDashboardPeriod,
-  trailingTwelveMonths,
+  shiftCustomRange,
+  shiftPeriodAnchor,
   type CustomDateRange,
   type DashboardPeriod,
   type ResolvedDashboardPeriod,
@@ -55,8 +61,19 @@ const PERIODS: { id: DashboardPeriod; label: string }[] = [
   { id: 'custom', label: 'Προσαρμογή' },
 ]
 
-const WEEKDAYS = ['Δευ', 'Τρι', 'Τετ', 'Πεμ', 'Παρ', 'Σαβ', 'Κυρ']
+const MOBILE_PERIODS: { id: DashboardPeriod; label: string }[] = [
+  { id: 'day', label: 'Ημέρα' },
+  { id: 'week', label: 'Εβδ.' },
+  { id: 'month', label: 'Μήνας' },
+  { id: 'year', label: 'Έτος' },
+  { id: 'custom', label: 'Custom' },
+]
 
+const MOBILE_PILL =
+  'bg-[#111318] text-white shadow-lg dark:border dark:border-white/15 dark:bg-[#222226]/95 dark:text-[#F4F4F5] dark:backdrop-blur-md'
+
+const AXIS_TICK = { fill: 'var(--text-muted)', fontSize: 12 }
+const SMALL_TICK = { fill: 'var(--text-muted)', fontSize: 10 }
 const TOOLTIP_STYLE = {
   background: 'var(--bg-surface)',
   border: 'none',
@@ -66,7 +83,6 @@ const TOOLTIP_STYLE = {
   fontVariantNumeric: 'tabular-nums',
 }
 
-const AXIS_TICK = { fill: 'var(--text-muted)', fontSize: 12 }
 const GRID_STROKE = 'var(--border-default)'
 
 type CommittedPeriod = ResolvedDashboardPeriod & { kind: DashboardPeriod }
@@ -88,84 +104,6 @@ function asNumber(value: unknown) {
   return Number.isFinite(n) ? n : 0
 }
 
-function splitAmount(amount: number) {
-  const formatted = new Intl.NumberFormat('el-GR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Math.abs(amount))
-  const [whole, fraction = '00'] = formatted.split(',')
-  return { sign: amount < 0 ? '−' : '', whole, fraction }
-}
-
-function HeroNumber({
-  amount,
-  currency = false,
-  suffix,
-}: {
-  amount: number
-  currency?: boolean
-  suffix?: string
-}) {
-  const parts = splitAmount(amount)
-  return (
-    <span className="tabular-nums">
-      <span className="text-3xl font-semibold leading-[1.1] text-[var(--text-primary)]">
-        {parts.sign}
-        {parts.whole}
-      </span>
-      <span className="text-lg font-medium text-[var(--text-muted)]">
-        ,{parts.fraction}
-        {currency ? ' €' : ''}
-        {suffix ?? ''}
-      </span>
-    </span>
-  )
-}
-
-function DeltaPill({
-  delta,
-  pending,
-  lowerIsBetter = false,
-}: {
-  delta: number | null
-  pending: boolean
-  lowerIsBetter?: boolean
-}) {
-  if (pending) {
-    return (
-      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
-        …
-      </span>
-    )
-  }
-  if (delta == null) {
-    return (
-      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
-        —
-      </span>
-    )
-  }
-  const rising = delta > 0
-  const favorable = delta === 0 ? null : lowerIsBetter ? !rising : rising
-  const tone =
-    favorable == null
-      ? 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
-      : favorable
-        ? 'bg-[var(--positive-bg)] text-[var(--positive)]'
-        : 'bg-[var(--negative-bg)] text-[var(--negative)]'
-  const formatted = new Intl.NumberFormat('el-GR', {
-    maximumFractionDigits: 1,
-    signDisplay: 'exceptZero',
-  }).format(delta)
-  const arrow = delta === 0 ? '' : rising ? '↗ ' : '↘ '
-  return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${tone}`}>
-      {arrow}
-      {formatted}%
-    </span>
-  )
-}
-
 function bucketLabel(key: string) {
   const parsed = parseISO(key.length === 7 ? `${key}-01` : key)
   return format(parsed, key.length === 7 ? 'MMM yy' : 'd MMM', { locale: el })
@@ -177,66 +115,135 @@ function chartGrain(period: CommittedPeriod): 'day' | 'month' {
   return days > 62 ? 'month' : 'day'
 }
 
-function timeSeries(entries: WorkEntryRow[], grain: 'day' | 'month') {
-  const map = new Map<string, { key: string; revenue: number; fuel: number; liters: number; km: number }>()
-  for (const e of entries) {
-    const day = e.date.slice(0, 10)
-    const key = grain === 'month' ? day.slice(0, 7) : day
-    const cur = map.get(key) ?? { key, revenue: 0, fuel: 0, liters: 0, km: 0 }
-    cur.revenue += entryRevenue(e)
-    cur.fuel += entryFuelCost(e)
-    cur.liters += e.fuel_liters ?? 0
-    cur.km += e.km ?? 0
-    map.set(key, cur)
+function entryKeys(entries: WorkEntryRow[], grain: 'day' | 'month') {
+  const size = grain === 'month' ? 7 : 10
+  return [...new Set(entries.map((entry) => entry.date.slice(0, size)))].sort()
+}
+
+function timeSeries(entries: WorkEntryRow[], grain: 'day' | 'month', startDate: string, endDate: string) {
+  const keys = entryKeys(entries, grain)
+  const buckets = new Map(keys.map((key) => [key, { revenue: 0, fuel: 0, liters: 0, km: 0 }]))
+  for (const entry of entries) {
+    const bucket = buckets.get(grain === 'month' ? entry.date.slice(0, 7) : entry.date.slice(0, 10))
+    if (!bucket) continue
+    bucket.revenue += entryRevenue(entry)
+    bucket.fuel += entryFuelCost(entry)
+    bucket.liters += entry.fuel_liters ?? 0
+    bucket.km += entry.km ?? 0
   }
-  return [...map.values()]
-    .sort((a, b) => a.key.localeCompare(b.key))
-    .map((row) => ({
-      label: bucketLabel(row.key),
+  const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
+  return keys.map((key) => {
+    const row = buckets.get(key)!
+    return {
+      label: grain === 'month' ? bucketLabel(key) : dayLabel(parseISO(key), sameMonth),
       revenue: row.revenue,
       fuel: row.fuel,
       litersPer100: row.km > 0 ? (row.liters / row.km) * 100 : 0,
       eurPer100: row.km > 0 ? (row.fuel / row.km) * 100 : 0,
-    }))
+    }
+  })
 }
 
-function weekdaySeries(entries: WorkEntryRow[]) {
-  const buckets = WEEKDAYS.map((day) => ({ day, net: 0, hours: 0 }))
-  for (const e of entries) {
-    const idx = (parseISO(e.date.slice(0, 10)).getDay() + 6) % 7
-    buckets[idx].net += entryNet(e)
-    buckets[idx].hours += e.hours ?? 0
+function dayLabel(day: Date, sameMonth: boolean) {
+  return format(day, sameMonth ? 'd' : 'd/M', { locale: el })
+}
+
+function dailyPerformance(entries: WorkEntryRow[], startDate: string, endDate: string) {
+  const keys = entryKeys(entries, 'day')
+  const buckets = new Map(keys.map((key) => [key, { net: 0, hours: 0 }]))
+  for (const entry of entries) {
+    const bucket = buckets.get(entry.date.slice(0, 10))
+    if (!bucket) continue
+    bucket.net += entryNet(entry)
+    bucket.hours += entry.hours ?? 0
   }
-  return buckets.map((bucket) => ({
-    day: bucket.day,
-    hourly: bucket.hours > 0 ? bucket.net / bucket.hours : 0,
-  }))
+  const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
+  return keys.map((key) => {
+    const bucket = buckets.get(key)!
+    return {
+      label: dayLabel(parseISO(key), sameMonth),
+      hourly: bucket.hours > 0 ? bucket.net / bucket.hours : 0,
+    }
+  })
 }
 
 function seasonalSeries(entries: WorkEntryRow[], startDate: string, endDate: string) {
-  const keys: string[] = []
-  let cursor = startOfMonth(parseISO(startDate))
-  const last = startOfMonth(parseISO(endDate))
-  while (cursor <= last) {
-    keys.push(format(cursor, 'yyyy-MM'))
-    cursor = addMonths(cursor, 1)
-  }
+  const span = differenceInCalendarDays(parseISO(endDate), parseISO(startDate)) + 1
+  const grain = span <= 62 ? 'day' : 'month'
+  const keys = entryKeys(entries, grain)
   const buckets = new Map(keys.map((key) => [key, { net: 0, hours: 0, orders: 0 }]))
-  for (const e of entries) {
-    const cur = buckets.get(e.date.slice(0, 7))
-    if (!cur) continue
-    cur.net += entryNet(e)
-    cur.hours += e.hours ?? 0
-    cur.orders += e.orders ?? 0
+  for (const entry of entries) {
+    const bucket = buckets.get(grain === 'month' ? entry.date.slice(0, 7) : entry.date.slice(0, 10))
+    if (!bucket) continue
+    bucket.net += entryNet(entry)
+    bucket.hours += entry.hours ?? 0
+    bucket.orders += entry.orders ?? 0
   }
+  const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
   return keys.map((key) => {
-    const cur = buckets.get(key)!
+    const bucket = buckets.get(key)!
     return {
-      label: bucketLabel(key),
-      hourly: cur.hours > 0 ? cur.net / cur.hours : 0,
-      ordersPerHour: cur.hours > 0 ? cur.orders / cur.hours : 0,
+      label: grain === 'month' ? bucketLabel(key) : dayLabel(parseISO(key), sameMonth),
+      hourly: bucket.hours > 0 ? bucket.net / bucket.hours : 0,
+      ordersPerHour: bucket.hours > 0 ? bucket.orders / bucket.hours : 0,
     }
   })
+}
+
+function percentText(value: number, total: number) {
+  if (!(total > 0)) return '0%'
+  return `${new Intl.NumberFormat('el-GR', { maximumFractionDigits: 1 }).format((value / total) * 100)}%`
+}
+
+function seriesTotals(rows: Array<Record<string, unknown>>, keys: string[]) {
+  return Object.fromEntries(
+    keys.map((key) => [key, rows.reduce((sum, row) => sum + asNumber(row[key]), 0)]),
+  )
+}
+
+function ChartTooltip({
+  active,
+  payload,
+  label,
+  formatValue,
+  totals,
+  share,
+}: {
+  active?: boolean
+  payload?: ReadonlyArray<{ name?: unknown; value?: unknown; dataKey?: unknown; color?: string }>
+  label?: unknown
+  formatValue: (value: number, name: string) => string
+  totals: Record<string, number>
+  share: 'point' | 'series'
+}) {
+  if (!active || !payload?.length) return null
+  const rows = payload.map((item) => ({
+    name: String(item.name ?? ''),
+    value: asNumber(item.value),
+    key: String(item.dataKey ?? ''),
+    color: item.color,
+  }))
+  const pointTotal = rows.reduce((sum, row) => sum + row.value, 0)
+  return (
+    <div style={TOOLTIP_STYLE} className="px-3 py-2">
+      <div className="mb-1 text-xs text-[var(--text-muted)]">{String(label ?? '')}</div>
+      {rows.map((row) => {
+        const total = share === 'point' ? pointTotal : (totals[row.key] ?? 0)
+        return (
+          <div key={row.key || row.name} className="flex items-center justify-between gap-4 text-sm">
+            <span className="flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full" style={{ background: row.color }} />
+              {row.name}
+            </span>
+            <span className="tabular-nums">
+              {formatValue(row.value, row.name)}
+              <span className="text-[var(--text-muted)]"> · {percentText(row.value, total)}</span>
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 function KpiCard({
@@ -264,7 +271,7 @@ function KpiCard({
       </div>
       <div className="mt-3">{value}</div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <DeltaPill delta={delta} pending={deltaPending} lowerIsBetter={lowerIsBetter} />
+        <DeltaPill value={delta} pending={deltaPending} invertPolarity={lowerIsBetter} />
         <span className="hidden text-[11px] text-[var(--text-muted)] min-[420px]:inline">
           vs προηγ. περίοδο
         </span>
@@ -321,6 +328,7 @@ function ChartCard({
 export function DashboardPage() {
   const { setChrome } = usePageChrome()
   const [period, setPeriod] = useState<DashboardPeriod>('month')
+  const [cursor, setCursor] = useState(() => new Date())
   const [customRange, setCustomRange] = useState<CustomDateRange>(getDefaultCustomRange)
   const [committedPeriod, setCommittedPeriod] = useState<CommittedPeriod>(() => {
     const resolved = resolveDashboardPeriod('month')
@@ -329,7 +337,7 @@ export function DashboardPage() {
   })
 
   useEffect(() => {
-    const next = resolveDashboardPeriod(period, customRange)
+    const next = resolveDashboardPeriod(period, customRange, cursor)
     if (!next) return
     setCommittedPeriod((current) =>
       current.startDate === next.startDate &&
@@ -340,10 +348,17 @@ export function DashboardPage() {
         ? current
         : { ...next, kind: period },
     )
-  }, [period, customRange])
+  }, [period, customRange, cursor])
+
+  function stepPeriod(direction: -1 | 1) {
+    if (period === 'custom') {
+      setCustomRange((current) => shiftCustomRange(current, direction) ?? current)
+      return
+    }
+    setCursor((current) => shiftPeriodAnchor(period, current, direction))
+  }
 
   const previousPeriod = previousDashboardPeriod(committedPeriod.kind, committedPeriod)
-  const seasonalRange = trailingTwelveMonths(committedPeriod.endDate)
 
   const analytics = useAnalytics({
     startDate: committedPeriod.startDate,
@@ -352,10 +367,6 @@ export function DashboardPage() {
   const previousAnalytics = useAnalytics({
     startDate: previousPeriod?.startDate ?? committedPeriod.startDate,
     endDate: previousPeriod?.endDate ?? committedPeriod.endDate,
-  })
-  const seasonal = useAnalytics({
-    startDate: seasonalRange?.startDate ?? committedPeriod.startDate,
-    endDate: seasonalRange?.endDate ?? committedPeriod.endDate,
   })
   const workspaceQuery = useActiveWorkspaceId()
   const dbUserId = useDbUserId()
@@ -397,16 +408,26 @@ export function DashboardPage() {
 
   const grain = useMemo(() => chartGrain(committedPeriod), [committedPeriod])
 
-  const flowSeries = useMemo(() => timeSeries(entries, grain), [entries, grain])
-  const weekday = useMemo(() => weekdaySeries(entries), [entries])
+  const flowSeries = useMemo(
+    () => timeSeries(entries, grain, committedPeriod.startDate, committedPeriod.endDate),
+    [entries, grain, committedPeriod.startDate, committedPeriod.endDate],
+  )
+  const daily = useMemo(
+    () => dailyPerformance(entries, committedPeriod.startDate, committedPeriod.endDate),
+    [entries, committedPeriod.startDate, committedPeriod.endDate],
+  )
   const months = useMemo(
-    () =>
-      seasonalSeries(
-        seasonal.entries,
-        seasonalRange?.startDate ?? committedPeriod.startDate,
-        seasonalRange?.endDate ?? committedPeriod.endDate,
-      ),
-    [seasonal.entries, seasonalRange, committedPeriod.startDate, committedPeriod.endDate],
+    () => seasonalSeries(entries, committedPeriod.startDate, committedPeriod.endDate),
+    [entries, committedPeriod.startDate, committedPeriod.endDate],
+  )
+  const seasonalByDay =
+    differenceInCalendarDays(parseISO(committedPeriod.endDate), parseISO(committedPeriod.startDate)) + 1 <= 62
+  const flowTotals = useMemo(() => seriesTotals(flowSeries, ['revenue', 'fuel']), [flowSeries])
+  const dailyTotals = useMemo(() => seriesTotals(daily, ['hourly']), [daily])
+  const seasonalTotals = useMemo(() => seriesTotals(months, ['hourly', 'ordersPerHour']), [months])
+  const consumptionTotals = useMemo(
+    () => seriesTotals(flowSeries, ['litersPer100', 'eurPer100']),
+    [flowSeries],
   )
 
   const isLoading = entriesQuery.isLoading
@@ -447,17 +468,32 @@ export function DashboardPage() {
   }, [period, customRange, customError, setChrome])
 
   return (
-    <section className="space-y-4">
-      <div className="lg:hidden">
-        <PeriodControls
-          period={period}
-          customRange={customRange}
-          customError={customError}
-          onPeriod={setPeriod}
-          onRange={setCustomRange}
-        />
+    <section className="space-y-4 pb-28 lg:pb-6">
+      <MobilePeriodPill
+        period={period}
+        customRange={customRange}
+        onPeriod={setPeriod}
+        onRange={setCustomRange}
+      />
+      <div className="flex items-center justify-center gap-2">
+        <button
+          type="button"
+          aria-label="Προηγούμενη περίοδος"
+          onClick={() => stepPeriod(-1)}
+          className="grid size-7 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        >
+          <CaretLeft weight="regular" size={14} aria-hidden />
+        </button>
+        <p className="text-xs tabular-nums text-[var(--text-muted)]">{committedPeriod.label}</p>
+        <button
+          type="button"
+          aria-label="Επόμενη περίοδος"
+          onClick={() => stepPeriod(1)}
+          className="grid size-7 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+        >
+          <CaretRight weight="regular" size={14} aria-hidden />
+        </button>
       </div>
-      <p className="text-xs tabular-nums text-[var(--text-muted)]">{committedPeriod.label}</p>
 
       {bootstrapError ? (
         <QueryErrorBanner title="Could not load data" message={bootstrapError} />
@@ -473,28 +509,28 @@ export function DashboardPage() {
         <KpiCard
           icon={<CurrencyEur weight="regular" size={16} aria-hidden />}
           label="Καθαρά Έσοδα"
-          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.totalComp} currency />}
+          value={isLoading ? <HeroPlaceholder /> : <MetricValue value={analytics.totalComp} suffix="€" size="lg" />}
           delta={delta(analytics.totalComp, previousAnalytics.totalComp)}
           deltaPending={deltaPending}
         />
         <KpiCard
           icon={<Timer weight="regular" size={16} aria-hidden />}
           label="Καθαρό Ωρομίσθιο"
-          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.avgHourly} currency suffix="/h" />}
+          value={isLoading ? <HeroPlaceholder /> : <MetricValue value={analytics.avgHourly} suffix="€/h" size="lg" />}
           delta={delta(analytics.avgHourly, previousAnalytics.avgHourly)}
           deltaPending={deltaPending}
         />
         <KpiCard
           icon={<Package weight="regular" size={16} aria-hidden />}
           label="Παραγγελίες / Ώρα"
-          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.ordersPerHour} />}
+          value={isLoading ? <HeroPlaceholder /> : <MetricValue value={analytics.ordersPerHour} size="lg" />}
           delta={delta(analytics.ordersPerHour, previousAnalytics.ordersPerHour)}
           deltaPending={deltaPending}
         />
         <KpiCard
           icon={<HandCoins weight="regular" size={16} aria-hidden />}
           label="Μέσο Tip / Παρ."
-          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.avgTipPerOrder} currency />}
+          value={isLoading ? <HeroPlaceholder /> : <MetricValue value={analytics.avgTipPerOrder} suffix="€" size="lg" />}
           delta={delta(analytics.avgTipPerOrder, previousAnalytics.avgTipPerOrder)}
           deltaPending={deltaPending}
         />
@@ -511,11 +547,24 @@ export function DashboardPage() {
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={flowSeries}>
               <CartesianGrid stroke={GRID_STROKE} vertical={false} />
-              <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <XAxis
+                dataKey="label"
+                interval={grain === 'day' && flowSeries.length <= 31 ? 0 : 'preserveStartEnd'}
+                minTickGap={grain === 'day' && flowSeries.length <= 31 ? 0 : 16}
+                tick={grain === 'day' && flowSeries.length <= 31 ? SMALL_TICK : AXIS_TICK}
+              />
               <YAxis tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                formatter={(value, name) => [money(asNumber(value)), name]}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    payload={props.payload}
+                    label={props.label}
+                    formatValue={(value) => money(value)}
+                    totals={flowTotals}
+                    share="point"
+                  />
+                )}
               />
               <Legend />
               <Area
@@ -540,19 +589,32 @@ export function DashboardPage() {
 
         <ChartCard
           title="Απόδοση ανά ημέρα"
-          subtitle="Καθαρά €/h από Δευτέρα έως Κυριακή."
+          subtitle="Καθαρά €/h στις ημέρες με εγγραφή."
           isLoading={isLoading}
           empty={isEmpty}
           rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weekday}>
+            <BarChart data={daily}>
               <CartesianGrid stroke={GRID_STROKE} vertical={false} />
-              <XAxis dataKey="day" tick={AXIS_TICK} />
+              <XAxis
+                dataKey="label"
+                interval={daily.length <= 31 ? 0 : 'preserveStartEnd'}
+                minTickGap={daily.length <= 31 ? 0 : 16}
+                tick={SMALL_TICK}
+              />
               <YAxis tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                formatter={(value) => [`${money(asNumber(value))}/h`, 'Καθαρή ωριαία']}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    payload={props.payload}
+                    label={props.label}
+                    formatValue={(value) => `${money(value)}/h`}
+                    totals={dailyTotals}
+                    share="series"
+                  />
+                )}
               />
               <Bar dataKey="hourly" name="Καθαρή ωριαία" fill="var(--text-primary)" />
             </BarChart>
@@ -561,23 +623,39 @@ export function DashboardPage() {
 
         <ChartCard
           title="Εποχική τάση"
-          subtitle="Μηνιαία καθαρή ωριαία και παραγγελίες ανά ώρα."
-          isLoading={seasonal.query.isLoading}
-          empty={seasonal.entries.length === 0}
-          rangeLabel="12 μήνες"
+          subtitle={
+            seasonalByDay
+              ? 'Καθαρή ωριαία και παραγγελίες ανά ώρα, ανά ημέρα.'
+              : 'Μηνιαία καθαρή ωριαία και παραγγελίες ανά ώρα.'
+          }
+          isLoading={isLoading}
+          empty={isEmpty}
+          rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={GRID_STROKE} vertical={false} />
-              <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <XAxis
+                dataKey="label"
+                interval={seasonalByDay && months.length <= 31 ? 0 : 'preserveStartEnd'}
+                minTickGap={seasonalByDay && months.length <= 31 ? 0 : 24}
+                tick={seasonalByDay ? SMALL_TICK : AXIS_TICK}
+              />
               <YAxis yAxisId="hourly" tick={AXIS_TICK} />
               <YAxis yAxisId="orders" orientation="right" tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                formatter={(value, name) => [
-                  name === 'Παραγγελίες/ώρα' ? num(asNumber(value)) : `${money(asNumber(value))}/h`,
-                  name,
-                ]}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    payload={props.payload}
+                    label={props.label}
+                    formatValue={(value, name) =>
+                      name === 'Παραγγελίες/ώρα' ? num(value) : `${money(value)}/h`
+                    }
+                    totals={seasonalTotals}
+                    share="series"
+                  />
+                )}
               />
               <Legend />
               <Line
@@ -610,15 +688,25 @@ export function DashboardPage() {
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={flowSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={GRID_STROKE} vertical={false} />
-              <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <XAxis
+                dataKey="label"
+                interval={grain === 'day' && flowSeries.length <= 31 ? 0 : 'preserveStartEnd'}
+                minTickGap={grain === 'day' && flowSeries.length <= 31 ? 0 : 16}
+                tick={grain === 'day' && flowSeries.length <= 31 ? SMALL_TICK : AXIS_TICK}
+              />
               <YAxis yAxisId="liters" tick={AXIS_TICK} />
               <YAxis yAxisId="euros" orientation="right" tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                formatter={(value, name) => [
-                  name === 'L/100km' ? `${num(asNumber(value))} L` : money(asNumber(value)),
-                  name,
-                ]}
+                content={(props) => (
+                  <ChartTooltip
+                    active={props.active}
+                    payload={props.payload}
+                    label={props.label}
+                    formatValue={(value, name) => (name === 'L/100km' ? `${num(value)} L` : money(value))}
+                    totals={consumptionTotals}
+                    share="series"
+                  />
+                )}
               />
               <Legend />
               <Line
@@ -751,6 +839,173 @@ function PeriodControls({
           {customError ? <p className="shrink-0 text-xs text-[var(--negative)]">{customError}</p> : null}
         </>
       ) : null}
+    </div>
+  )
+}
+
+function mobilePeriodLabel(period: DashboardPeriod, customRange: CustomDateRange) {
+  if (period !== 'custom') {
+    return PERIODS.find((item) => item.id === period)?.label ?? 'Μηνιαία'
+  }
+  return resolveDashboardPeriod('custom', customRange)?.shortLabel ?? 'Custom'
+}
+
+function MobilePeriodPill({
+  period,
+  customRange,
+  onPeriod,
+  onRange,
+}: {
+  period: DashboardPeriod
+  customRange: CustomDateRange
+  onPeriod: (period: DashboardPeriod) => void
+  onRange: (range: CustomDateRange) => void
+}) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [customOpen, setCustomOpen] = useState(false)
+  const [draft, setDraft] = useState(customRange)
+  const [draftError, setDraftError] = useState<string | null>(null)
+
+  function close() {
+    setOpen(false)
+    setCustomOpen(false)
+    setDraftError(null)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    function onPointerDown(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) close()
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  function choose(next: DashboardPeriod) {
+    if (next === 'custom') {
+      setDraft(customRange)
+      setDraftError(null)
+      setCustomOpen(true)
+      return
+    }
+    onPeriod(next)
+    close()
+  }
+
+  function applyCustom() {
+    if (!draft.from || !draft.to) {
+      setDraftError('Επιλέξτε και τις δύο ημερομηνίες')
+      return
+    }
+    if (draft.from > draft.to) {
+      setDraftError('Η έναρξη πρέπει να είναι πριν ή ίση με τη λήξη')
+      return
+    }
+    if (!resolveDashboardPeriod('custom', draft)) {
+      setDraftError('Επιλέξτε και τις δύο ημερομηνίες')
+      return
+    }
+    onRange(draft)
+    onPeriod('custom')
+    close()
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      role="group"
+      aria-label="Περίοδος"
+      className="fixed bottom-[calc(72px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 lg:hidden"
+    >
+      {customOpen ? (
+        <div className="absolute bottom-full left-1/2 mb-2 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col gap-2 rounded-2xl bg-[#111318] p-3 text-white shadow-lg dark:border dark:border-white/15 dark:bg-[#222226]/95 dark:text-[#F4F4F5] dark:backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-xs">
+              Από
+              <input
+                type="date"
+                value={draft.from}
+                aria-invalid={draftError != null}
+                onChange={(event) => {
+                  setDraft((current) => ({ ...current, from: event.target.value }))
+                  setDraftError(null)
+                }}
+                className="h-9 rounded-full bg-white/10 px-3 text-sm text-white tabular-nums scheme-dark"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs">
+              Έως
+              <input
+                type="date"
+                value={draft.to}
+                aria-invalid={draftError != null}
+                onChange={(event) => {
+                  setDraft((current) => ({ ...current, to: event.target.value }))
+                  setDraftError(null)
+                }}
+                className="h-9 rounded-full bg-white/10 px-3 text-sm text-white tabular-nums scheme-dark"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={applyCustom}
+              className="h-9 rounded-full bg-white px-3 text-sm font-medium text-[#111318] dark:bg-[#F4F4F5] dark:text-[#0A0A0C]"
+            >
+              Εφαρμογή
+            </button>
+          </div>
+          {draftError ? <p className="text-xs text-[#FB7185]">{draftError}</p> : null}
+        </div>
+      ) : null}
+      <div
+        className={cn(
+          'rounded-full transition-all duration-200 ease-out motion-reduce:transition-none',
+          MOBILE_PILL,
+          open
+            ? 'flex max-w-[calc(100vw-24px)] items-center gap-0.5 overflow-x-auto p-1'
+            : 'flex items-center',
+        )}
+      >
+        {open ? (
+          MOBILE_PERIODS.map((item) => {
+            const selected = period === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => choose(item.id)}
+                className={cn(
+                  'shrink-0 rounded-full px-3 py-2 text-sm whitespace-nowrap',
+                  selected
+                    ? 'bg-white font-medium text-[#111318] dark:bg-[#F4F4F5] dark:text-[#0A0A0C]'
+                    : 'bg-transparent text-white/80 dark:text-[#F4F4F5]/80',
+                )}
+              >
+                {item.label}
+              </button>
+            )
+          })
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+            className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium"
+          >
+            <CalendarBlank weight="regular" size={16} aria-hidden />
+            {mobilePeriodLabel(period, customRange)}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

@@ -8,6 +8,7 @@ export type WorkEntriesFilter = {
   startDate?: string
   endDate?: string
   platform?: string
+  list?: boolean
 }
 
 const PAGE_SIZE = 1000
@@ -25,7 +26,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
 
   const listQuery = useQuery({
     queryKey: ['work_entries', userId ?? null, { workspaceId, start, end, platform }],
-    enabled: !!workspaceId && !!userId,
+    enabled: filter.list !== false && !!workspaceId && !!userId,
     queryFn: async () => {
       const rows: WorkEntryRow[] = []
       const seen = new Set<string>()

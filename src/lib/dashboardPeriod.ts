@@ -1,4 +1,8 @@
 import {
+  addDays,
+  addMonths,
+  addWeeks,
+  addYears,
   differenceInCalendarDays,
   endOfISOWeek,
   endOfMonth,
@@ -153,6 +157,24 @@ function buildResolved(
     endDate: toLocalISODate(end),
     label: `${prefix} · ${span.full}`,
     shortLabel,
+  }
+}
+
+export function shiftPeriodAnchor(period: DashboardPeriod, anchor: Date, direction: -1 | 1) {
+  if (period === 'week') return addWeeks(anchor, direction)
+  if (period === 'month') return addMonths(anchor, direction)
+  if (period === 'year') return addYears(anchor, direction)
+  return addDays(anchor, direction)
+}
+
+export function shiftCustomRange(range: CustomDateRange, direction: -1 | 1): CustomDateRange | null {
+  const start = parseLocalISODate(range.from)
+  const end = parseLocalISODate(range.to)
+  if (!start || !end || start > end) return null
+  const length = differenceInCalendarDays(end, start) + 1
+  return {
+    from: toLocalISODate(addDays(start, length * direction)),
+    to: toLocalISODate(addDays(end, length * direction)),
   }
 }
 

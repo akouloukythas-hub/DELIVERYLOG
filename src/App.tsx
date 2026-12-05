@@ -7,7 +7,6 @@ import { PageChromeProvider } from './components/PageChrome'
 import { ThemeProvider } from './components/ThemeProvider'
 import { DashboardPage } from './pages/DashboardPage'
 import { HistoryPage } from './pages/HistoryPage'
-import { ImportPage } from './pages/ImportPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { WorkLogPage } from './pages/WorkLogPage'
 
@@ -24,7 +23,7 @@ export default function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/work-log" element={<WorkLogPage />} />
               <Route path="/history" element={<HistoryPage />} />
-              <Route path="/import" element={<ImportPage />} />
+              <Route path="/import" element={<Navigate to="/work-log?tab=import" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>

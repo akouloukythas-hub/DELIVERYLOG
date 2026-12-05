@@ -20,7 +20,6 @@ import {
   Plus,
   SignIn,
   Sun,
-  UploadSimple,
   type Icon,
 } from '@phosphor-icons/react'
 import { cn } from '../lib/utils'
@@ -51,7 +50,6 @@ const navItems: { to: string; label: string; short: string; icon: Icon }[] = [
   { to: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: ChartLine },
   { to: '/work-log', label: 'Καταχώρηση', short: 'Βάρδια', icon: Plus },
   { to: '/history', label: 'Ιστορικό', short: 'Ιστορικό', icon: ClockCounterClockwise },
-  { to: '/import', label: 'Import', short: 'Import', icon: UploadSimple },
   { to: '/settings', label: 'Ρυθμίσεις', short: 'Ρυθμίσεις', icon: Gear },
 ]
 
@@ -59,7 +57,7 @@ const pageTitles: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/work-log': 'Καταχώρηση',
   '/history': 'Ιστορικό',
-  '/import': 'Import',
+  '/import': 'Καταχώρηση',
   '/settings': 'Ρυθμίσεις',
 }
 
@@ -310,7 +308,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           aria-label="Primary"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-default)] bg-[color-mix(in_oklab,var(--bg-surface)_92%,transparent)] backdrop-blur-md lg:hidden"
         >
-          <div className="grid min-h-16 grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]">
+          <div className="grid min-h-16 grid-cols-4 px-1 pb-[env(safe-area-inset-bottom)]">
             {navItems.map((item) => (
               <NavLink
                 key={item.to}

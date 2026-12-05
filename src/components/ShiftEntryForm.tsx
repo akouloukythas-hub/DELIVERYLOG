@@ -1,10 +1,15 @@
-import { useState, type ReactNode } from 'react'
-import { Briefcase, Check, Confetti, Moon, X } from '@phosphor-icons/react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Briefcase, Check, Confetti, Moon, Plus, X } from '@phosphor-icons/react'
 import { format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
+import { entryNet, percentDelta } from '../hooks/useAnalytics'
 import type { WorkspaceSettings } from '../hooks/useWorkspaceSettings'
+import type { WorkEntryRow } from '../lib/types'
 import { InlineCalendar } from './InlineCalendar'
 import { Switch } from './ui/switch'
+import { DeltaPill } from './ui/DeltaPill'
+import { MetricValue } from './ui/MetricValue'
 
 export type EntryDraft = {
   date: string
@@ -24,6 +29,176 @@ export type EntryDraft = {
 function settingNumber(value: number | string | null | undefined) {
   const n = Number(value ?? 0)
   return Number.isFinite(n) ? n : 0
+}
+
+function draftNumber(raw: string) {
+  const trimmed = raw.trim()
+  if (trimmed === '') return 0
+  const n = Number(trimmed)
+  return Number.isFinite(n) ? n : 0
+}
+
+function hasExtraExpenses(draft: EntryDraft) {
+  return (['fuel_price_per_liter', 'fuel_liters', 'service_cost', 'fixed_cost'] as const).some(
+    (key) => draftNumber(draft[key]) > 0,
+  )
+}
+
+function useCachedAverageHourly() {
+  const queryClient = useQueryClient()
+  const snapshots = queryClient.getQueriesData<WorkEntryRow[]>({ queryKey: ['work_entries'] })
+  const rows = new Map<string, WorkEntryRow>()
+  for (const [, page] of snapshots) {
+    if (!page) continue
+    for (const row of page) rows.set(row.id, row)
+  }
+  if (rows.size === 0) return null
+  let net = 0
+  let hours = 0
+  for (const row of rows.values()) {
+    net += entryNet(row)
+    hours += row.hours ?? 0
+  }
+  return hours > 0 ? net / hours : null
+}
+
+function LiveShiftPreview({ draft }: { draft: EntryDraft }) {
+  const hours = draftNumber(draft.hours)
+  const net =
+    draftNumber(draft.daily_wage) +
+    draftNumber(draft.tips) -
+    draftNumber(draft.fuel_cost) -
+    draftNumber(draft.service_cost) -
+    draftNumber(draft.fixed_cost)
+  const hourly = hours > 0 ? net / hours : 0
+  const pace = hours > 0 ? draftNumber(draft.orders) / hours : 0
+  const baseline = useCachedAverageHourly()
+  const delta = hours > 0 && baseline != null ? percentDelta(hourly, baseline) : null
+
+  return (
+    <div className="app-card grid grid-cols-3 gap-3 p-4">
+      <div className="min-w-0">
+        <div className="text-xs text-[var(--text-secondary)]">Καθαρά Έσοδα</div>
+        <div className="mt-1">
+          <MetricValue value={net} suffix="€" size="sm" />
+        </div>
+      </div>
+      <div className="min-w-0">
+        <div className="text-xs text-[var(--text-secondary)]">Ωρομίσθιο</div>
+        <div className="mt-1">
+          <MetricValue value={hourly} suffix="€/h" size="sm" />
+        </div>
+        {delta != null ? (
+          <div className="mt-1.5">
+            <DeltaPill value={delta} label="vs μ.ό." />
+          </div>
+        ) : null}
+      </div>
+      <div className="min-w-0">
+        <div className="text-xs text-[var(--text-secondary)]">Ρυθμός</div>
+        <div className="mt-1">
+          <MetricValue value={pace} suffix="παρ./h" size="sm" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function isZeroValue(value: string) {
+  return value.trim() === '0'
+}
+
+function useZeroClear(value: string, onChange: (value: string) => void, optional: boolean) {
+  const [focused, setFocused] = useState(false)
+  const [text, setText] = useState(value)
+
+  return {
+    shown: focused ? text : value,
+    onFocus: () => {
+      setFocused(true)
+      setText(isZeroValue(value) ? '' : value)
+    },
+    onBlur: () => {
+      setFocused(false)
+      if (text.trim() !== '') return
+      const restored = optional ? '' : '0'
+      setText(restored)
+      if (value !== restored) onChange(restored)
+    },
+    onValueChange: (next: string) => {
+      setText(next)
+      onChange(next)
+    },
+  }
+}
+function DeskField({
+  label,
+  value,
+  suffix,
+  hint,
+  inputMode = 'decimal',
+  optional = false,
+  onChange,
+}: {
+  label: string
+  value: string
+  suffix?: string
+  hint?: string | null
+  inputMode?: 'decimal' | 'numeric' | 'text'
+  optional?: boolean
+  onChange: (value: string) => void
+}) {
+  const numeric = inputMode !== 'text'
+  const field = useZeroClear(value, onChange, optional)
+  return (
+    <label className="grid gap-1">
+      <span className="text-xs text-[var(--text-secondary)]">{label}</span>
+      <span className="flex min-h-9 items-center gap-2 rounded-xl bg-[var(--bg-subtle)] px-3">
+        <input
+          value={numeric ? field.shown : value}
+          aria-label={label}
+          inputMode={inputMode}
+          placeholder={numeric ? (optional ? 'Προαιρετικό' : '0') : undefined}
+          onFocus={numeric ? field.onFocus : undefined}
+          onBlur={numeric ? field.onBlur : undefined}
+          onChange={(event) => {
+            const next = inputMode === 'text' ? event.target.value : event.target.value.replace(',', '.')
+            if (numeric) field.onValueChange(next)
+            else onChange(next)
+          }}
+          className={`w-full min-w-0 bg-transparent py-2 text-sm text-[var(--text-primary)] tabular-nums outline-none placeholder:text-[var(--text-muted)] ${inputMode === 'text' ? 'text-left' : 'text-right'}`}
+        />
+        {suffix ? <span className="shrink-0 text-xs text-[var(--text-muted)]">{suffix}</span> : null}
+      </span>
+      {hint ? <span className="text-[11px] text-[var(--text-muted)]">{hint}</span> : null}
+    </label>
+  )
+}
+
+function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="app-card p-4">
+      <div className="mb-3 text-xs font-medium tracking-[0.14em] text-[var(--text-muted)]">{title}</div>
+      {children}
+    </section>
+  )
+}
+function ExtrasToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onClick}
+      className="flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+    >
+      <Plus
+        size={14}
+        aria-hidden
+        className={open ? 'rotate-45 transition-transform duration-200' : 'transition-transform duration-200'}
+      />
+      Περισσότερα έξοδα οχήματος / service
+    </button>
+  )
 }
 
 function money(n: number) {
@@ -79,60 +254,38 @@ function PillInput({
   label,
   suffix,
   inputMode = 'decimal',
+  optional = false,
   onChange,
 }: {
   value: string
   label: string
   suffix?: string
   inputMode?: 'decimal' | 'numeric' | 'text'
+  optional?: boolean
   onChange: (value: string) => void
 }) {
+  const numeric = inputMode !== 'text'
+  const field = useZeroClear(value, onChange, optional)
   return (
     <span className="inline-flex min-h-9 max-w-[55%] items-center gap-1 rounded-xl bg-[var(--bg-subtle)] px-3 py-1.5">
       <input
-        value={value}
+        value={numeric ? field.shown : value}
         aria-label={label}
         inputMode={inputMode}
-        onChange={(event) =>
-          onChange(
-            inputMode === 'text' ? event.target.value : event.target.value.replace(',', '.'),
-          )
-        }
-        className="w-20 min-w-0 bg-transparent text-right text-sm text-[var(--text-primary)] tabular-nums outline-none"
+        placeholder={numeric ? (optional ? 'Προαιρετικό' : '0') : undefined}
+        onFocus={numeric ? field.onFocus : undefined}
+        onBlur={numeric ? field.onBlur : undefined}
+        onChange={(event) => {
+          const next = inputMode === 'text' ? event.target.value : event.target.value.replace(',', '.')
+          if (numeric) field.onValueChange(next)
+          else onChange(next)
+        }}
+        className="w-20 min-w-0 bg-transparent text-right text-sm text-[var(--text-primary)] tabular-nums outline-none placeholder:text-[var(--text-muted)]"
       />
       {suffix ? <span className="text-xs text-[var(--text-muted)]">{suffix}</span> : null}
     </span>
   )
 }
-
-const DESKTOP_GROUPS = [
-  {
-    title: 'Shift basics',
-    fields: [
-      ['platform', 'Platform', 'text'],
-      ['hours', 'Hours', 'number'],
-      ['orders', 'Orders', 'number'],
-    ],
-  },
-  {
-    title: 'Earnings',
-    fields: [
-      ['daily_wage', 'Daily wage', 'number'],
-      ['tips', 'Tips', 'number'],
-    ],
-  },
-  {
-    title: 'Vehicle & expenses',
-    fields: [
-      ['km', 'Km', 'number'],
-      ['fuel_cost', 'Fuel cost (€)', 'number'],
-      ['fuel_price_per_liter', 'Fuel €/L', 'number'],
-      ['fuel_liters', 'Fuel liters', 'number'],
-      ['service_cost', 'Service cost', 'number'],
-      ['fixed_cost', 'Fixed cost', 'number'],
-    ],
-  },
-] as const
 
 const DAY_TILES = [
   ['normal', 'Κανονική', Briefcase],
@@ -169,13 +322,14 @@ export function ShiftEntryForm({
 }) {
   const [dateOpen, setDateOpen] = useState(false)
   const [notes, setNotes] = useState('')
+  const [extrasOpen, setExtrasOpen] = useState(() => editing && hasExtraExpenses(draft))
   const onShift = dayKind !== 'off'
   const ready = entryDraftReady(draft) && !saving
   const holidayRate = settingNumber(settings?.holiday_hourly_rate)
 
-  const baseRate = settingNumber(settings?.default_hourly_rate)
-  const allowance = settingNumber(settings?.default_fuel_allowance)
-  const wageRate = dayKind === 'holiday' && holidayRate > 0 ? holidayRate : baseRate
+  useEffect(() => {
+    if (hasExtraExpenses(draft)) setExtrasOpen(true)
+  }, [draft.fuel_price_per_liter, draft.fuel_liters, draft.service_cost, draft.fixed_cost])
 
   return (
     <>
@@ -256,9 +410,9 @@ export function ShiftEntryForm({
                 }}
               />
             ) : null}
-            <FormRow label="Πλατφόρμα">
+            <FormRow label="Κατάστημα / Πλατφόρμα">
               <PillInput
-                label="Πλατφόρμα"
+                label="Κατάστημα / Πλατφόρμα"
                 value={draft.platform}
                 inputMode="text"
                 onChange={(value) => onChange('platform', value)}
@@ -290,10 +444,21 @@ export function ShiftEntryForm({
                 />
               </FormRow>
             ) : null}
+            {onShift ? (
+              <FormRow label="Παραγγελίες">
+                <PillInput
+                  label="Παραγγελίες"
+                  value={draft.orders}
+                  inputMode="numeric"
+                  onChange={(value) => onChange('orders', value)}
+                />
+              </FormRow>
+            ) : null}
           </div>
         </section>
 
         {onShift ? (
+          <>
           <section className="overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[var(--shadow)]">
             <div className="divide-y divide-[var(--border-default)]">
               <FormRow
@@ -315,64 +480,66 @@ export function ShiftEntryForm({
                   onChange={(value) => onChange('tips', value)}
                 />
               </FormRow>
-              <FormRow label="Παραγγελίες">
+              <FormRow label="Καύσιμα (€)">
                 <PillInput
-                  label="Παραγγελίες"
-                  value={draft.orders}
-                  inputMode="numeric"
-                  onChange={(value) => onChange('orders', value)}
-                />
-              </FormRow>
-              <FormRow label="Καύσιμα">
-                <PillInput
-                  label="Καύσιμα"
+                  label="Καύσιμα (€)"
                   value={draft.fuel_cost}
                   suffix="€"
+                  optional
                   onChange={(value) => onChange('fuel_cost', value)}
                 />
               </FormRow>
-              <FormRow label="Τιμή λίτρου">
+              <FormRow label="Χιλιόμετρα (km)">
                 <PillInput
-                  label="Τιμή λίτρου"
-                  value={draft.fuel_price_per_liter}
-                  suffix="€/L"
-                  onChange={(value) => onChange('fuel_price_per_liter', value)}
-                />
-              </FormRow>
-              <FormRow label="Λίτρα">
-                <PillInput
-                  label="Λίτρα"
-                  value={draft.fuel_liters}
-                  suffix="L"
-                  onChange={(value) => onChange('fuel_liters', value)}
-                />
-              </FormRow>
-              <FormRow label="Χιλιόμετρα">
-                <PillInput
-                  label="Χιλιόμετρα"
+                  label="Χιλιόμετρα (km)"
                   value={draft.km}
                   suffix="km"
                   onChange={(value) => onChange('km', value)}
                 />
               </FormRow>
-              <FormRow label="Σέρβις">
-                <PillInput
-                  label="Σέρβις"
-                  value={draft.service_cost}
-                  suffix="€"
-                  onChange={(value) => onChange('service_cost', value)}
-                />
-              </FormRow>
-              <FormRow label="Πάγια">
-                <PillInput
-                  label="Πάγια"
-                  value={draft.fixed_cost}
-                  suffix="€"
-                  onChange={(value) => onChange('fixed_cost', value)}
-                />
-              </FormRow>
+              <div className="px-4 py-3">
+                <ExtrasToggle open={extrasOpen} onClick={() => setExtrasOpen((open) => !open)} />
+                {extrasOpen ? (
+                  <div className="mt-2 divide-y divide-[var(--border-default)]">
+                    <FormRow label="Τιμή λίτρου (€/L)">
+                      <PillInput
+                        label="Τιμή λίτρου (€/L)"
+                        value={draft.fuel_price_per_liter}
+                        suffix="€/L"
+                        onChange={(value) => onChange('fuel_price_per_liter', value)}
+                      />
+                    </FormRow>
+                    <FormRow label="Λίτρα (L)">
+                      <PillInput
+                        label="Λίτρα (L)"
+                        value={draft.fuel_liters}
+                        suffix="L"
+                        onChange={(value) => onChange('fuel_liters', value)}
+                      />
+                    </FormRow>
+                    <FormRow label="Έξοδα Service (€)">
+                      <PillInput
+                        label="Έξοδα Service (€)"
+                        value={draft.service_cost}
+                        suffix="€"
+                        onChange={(value) => onChange('service_cost', value)}
+                      />
+                    </FormRow>
+                    <FormRow label="Πάγια Έξοδα (€)">
+                      <PillInput
+                        label="Πάγια Έξοδα (€)"
+                        value={draft.fixed_cost}
+                        suffix="€"
+                        onChange={(value) => onChange('fixed_cost', value)}
+                      />
+                    </FormRow>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </section>
+          <LiveShiftPreview draft={draft} />
+          </>
         ) : null}
 
         <section className="overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[var(--shadow)]">
@@ -416,60 +583,130 @@ export function ShiftEntryForm({
       ) : null}
 
       <div className={`${editing ? '' : 'mt-4 '}max-h-[70vh] space-y-4 overflow-auto pr-1`}>
-        {DESKTOP_GROUPS.map((group) => (
-          <div
-            key={group.title}
-            className="rounded-2xl bg-[var(--bg-subtle)] p-3 shadow-[var(--shadow)]"
-          >
-            <div className="mb-3 text-xs font-medium tracking-[0.16em] text-[var(--muted)] uppercase">
-              {group.title}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {group.title === 'Shift basics' ? (
-                <div className="grid gap-1 sm:col-span-2">
-                  <span className="text-xs text-[var(--muted)]">Date</span>
-                  <button
-                    type="button"
-                    aria-expanded={dateOpen}
-                    onClick={() => setDateOpen((open) => !open)}
-                    className="w-fit rounded-xl bg-[var(--bg-subtle)] px-3 py-1.5 text-sm text-[var(--text-primary)] tabular-nums ring-1 ring-[var(--border)]"
-                  >
-                    {dateLabel(draft.date)}
-                  </button>
-                  {dateOpen ? (
-                    <InlineCalendar
-                      value={draft.date}
-                      onSelect={(iso) => {
-                        onChange('date', iso)
-                        setDateOpen(false)
-                      }}
-                    />
-                  ) : null}
-                </div>
+        <FormSection title="ΒΑΣΙΚΑ ΒΑΡΔΙΑΣ">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1 sm:col-span-2">
+              <span className="text-xs text-[var(--text-secondary)]">Ημερομηνία</span>
+              <button
+                type="button"
+                aria-expanded={dateOpen}
+                onClick={() => setDateOpen((open) => !open)}
+                className="w-fit rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] tabular-nums"
+              >
+                {dateLabel(draft.date)}
+              </button>
+              {dateOpen ? (
+                <InlineCalendar
+                  value={draft.date}
+                  onSelect={(iso) => {
+                    onChange('date', iso)
+                    setDateOpen(false)
+                  }}
+                />
               ) : null}
-              {group.fields.map(([key, label, type]) => (
-                <label key={key} className="grid gap-1 text-xs text-[var(--muted)]">
-                  <span>{label}</span>
-                  <input
-                    type={type}
-                    value={draft[key]}
-                    min={type === 'number' ? 0 : undefined}
-                    step={type === 'number' ? (key === 'orders' ? '1' : 'any') : undefined}
-                    placeholder={key === 'fuel_cost' ? 'Optional' : undefined}
-                    onChange={(event) => onChange(key, event.target.value)}
-                    className={`rounded-md bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)] focus:bg-[var(--bg-surface)] ${type === 'number' ? 'tabular-nums' : ''}`}
-                  />
-                  {key === 'daily_wage' && !editing && !wageTouched && (wageRate > 0 || allowance > 0) ? (
-                    <span className="text-[11px] text-[var(--muted2)] tabular-nums">
-                      Auto · {wageRate.toFixed(2)} €/h + {allowance.toFixed(2)} € fuel
-                    </span>
-                  ) : null}
-                </label>
-              ))}
             </div>
+            <DeskField
+              label="Κατάστημα / Πλατφόρμα"
+              value={draft.platform}
+              inputMode="text"
+              onChange={(value) => onChange('platform', value)}
+            />
+            {onShift ? (
+              <DeskField
+                label="Ώρες"
+                value={draft.hours}
+                suffix="h"
+                onChange={(value) => onChange('hours', value)}
+              />
+            ) : null}
+            {onShift ? (
+              <DeskField
+                label="Παραγγελίες"
+                value={draft.orders}
+                inputMode="numeric"
+                onChange={(value) => onChange('orders', value)}
+              />
+            ) : null}
           </div>
-        ))}
+        </FormSection>
+
+        {onShift ? (
+          <>
+          <FormSection title="ΕΣΟΔΑ">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <DeskField
+              label="Ημερομίσθιο"
+              value={draft.daily_wage}
+              suffix="€"
+              hint={wageHint(editing, wageTouched, dayKind === 'holiday', settings)}
+              onChange={(value) => onChange('daily_wage', value)}
+            />
+            <DeskField
+              label="Tips"
+              value={draft.tips}
+              suffix="€"
+              onChange={(value) => onChange('tips', value)}
+            />
+          </div>
+        </FormSection>
+
+        <FormSection title="ΟΧΗΜΑ & ΕΞΟΔΑ">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <DeskField
+              label="Χιλιόμετρα (km)"
+              value={draft.km}
+              suffix="km"
+              onChange={(value) => onChange('km', value)}
+            />
+            <DeskField
+              label="Καύσιμα (€)"
+              value={draft.fuel_cost}
+              suffix="€"
+              optional
+              onChange={(value) => onChange('fuel_cost', value)}
+            />
+          </div>
+          <div className="mt-3">
+            <ExtrasToggle open={extrasOpen} onClick={() => setExtrasOpen((open) => !open)} />
+            {extrasOpen ? (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <DeskField
+                  label="Τιμή λίτρου (€/L)"
+                  value={draft.fuel_price_per_liter}
+                  suffix="€/L"
+                  onChange={(value) => onChange('fuel_price_per_liter', value)}
+                />
+                <DeskField
+                  label="Λίτρα (L)"
+                  value={draft.fuel_liters}
+                  suffix="L"
+                  onChange={(value) => onChange('fuel_liters', value)}
+                />
+                <DeskField
+                  label="Έξοδα Service (€)"
+                  value={draft.service_cost}
+                  suffix="€"
+                  onChange={(value) => onChange('service_cost', value)}
+                />
+                <DeskField
+                  label="Πάγια Έξοδα (€)"
+                  value={draft.fixed_cost}
+                  suffix="€"
+                  onChange={(value) => onChange('fixed_cost', value)}
+                />
+              </div>
+            ) : null}
+          </div>
+        </FormSection>
+          </>
+        ) : null}
       </div>
+
+      {onShift ? (
+        <div className="mt-4">
+          <LiveShiftPreview draft={draft} />
+        </div>
+      ) : null}
 
       <div className="mt-4 flex items-center justify-end gap-2">
         <button
@@ -477,7 +714,7 @@ export function ShiftEntryForm({
           onClick={onClose}
           className="rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-sm shadow-[var(--shadow)] hover:bg-[var(--bg-subtle)]"
         >
-          Cancel
+          Ακύρωση
         </button>
         <button
           type="button"
@@ -485,7 +722,7 @@ export function ShiftEntryForm({
           disabled={saving}
           className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
         >
-          Save
+          Αποθήκευση
         </button>
       </div>
     </div>
