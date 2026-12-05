@@ -39,11 +39,31 @@ type MapStatus = 'idle' | 'rules' | 'ai' | 'ai-failed'
 
 function parseNumber(input: unknown) {
   if (input == null) return 0
-  const s = String(input).trim()
-  if (!s) return 0
-  const normalized = s.replaceAll('.', '').replaceAll(',', '.')
-  const n = Number(normalized)
-  return Number.isFinite(n) ? n : 0
+  const raw = String(input)
+    .replaceAll(/[\s\u00A0\u200B-\u200D\uFEFF]/g, '')
+    .replaceAll(/[€$]/g, '')
+  if (!raw) return 0
+
+  const signed = raw.startsWith('-') ? '-' : ''
+  const body = signed ? raw.slice(1) : raw
+  const hasDot = body.includes('.')
+  const hasComma = body.includes(',')
+
+  let normalized = body
+  if (hasDot && hasComma) {
+    const decimalIsComma = body.lastIndexOf(',') > body.lastIndexOf('.')
+    normalized = decimalIsComma
+      ? body.replaceAll('.', '').replace(',', '.')
+      : body.replaceAll(',', '')
+  } else if (hasComma) {
+    normalized = body.replace(',', '.')
+  } else if (hasDot && body.split('.').length - 1 > 1) {
+    normalized = body.replaceAll('.', '')
+  }
+
+  const n = Number(`${signed}${normalized}`)
+  if (!Number.isFinite(n)) return 0
+  return Math.round(n * 1000) / 1000
 }
 
 function parseDate(input: unknown) {
