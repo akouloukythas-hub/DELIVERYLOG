@@ -2,7 +2,23 @@ import { useAuth } from '@clerk/clerk-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { UploadSimple } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { Numeric } from '../components/Numeric'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useDbUserId } from '../hooks/useDbUserId'
 import { useSupabase } from '../hooks/useSupabase'
@@ -646,7 +662,7 @@ export function ImportPage() {
             className="sr-only"
             accept=".csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
           />
-          <div className="text-4xl">⬆️</div>
+          <UploadSimple weight="regular" size={36} className="text-[var(--brand)]" aria-hidden />
           <div className="mt-3 font-medium">
             {file ? file.name : 'Choose a CSV or Excel file'}
           </div>
@@ -669,7 +685,7 @@ export function ImportPage() {
             <div>
               <div className="text-sm font-medium">2) Map fields</div>
               <div className="mt-1 text-sm text-[var(--muted)]">
-                Parsed <span className="text-[var(--fg)]">{rows.length}</span>{' '}
+                Parsed <Numeric className="text-[var(--fg)]">{rows.length}</Numeric>{' '}
                 rows.
                 {mapStatusLabel ? (
                   <>
@@ -711,23 +727,27 @@ export function ImportPage() {
                     <span className="text-[var(--brand)]">*</span>
                   ) : null}
                 </span>
-                <select
-                  value={mapping[f.key] ?? ''}
-                  onChange={(e) =>
+                <Select
+                  value={mapping[f.key] ?? '__not_mapped__'}
+                  onValueChange={(value) =>
                     setMapping((m) => ({
                       ...m,
-                      [f.key]: e.target.value || undefined,
+                      [f.key]: value === '__not_mapped__' ? undefined : value,
                     }))
                   }
-                  className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)]"
                 >
-                  <option value="">(not mapped)</option>
-                  {headers.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label={`Map ${f.label}`}>
+                    <SelectValue placeholder="(not mapped)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__not_mapped__">(not mapped)</SelectItem>
+                    {headers.filter(Boolean).map((h) => (
+                      <SelectItem key={h} value={h}>
+                        {h}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
             ))}
           </div>
@@ -739,19 +759,19 @@ export function ImportPage() {
 
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl bg-emerald-500/10 p-3 ring-1 ring-emerald-500/20">
-              <div className="text-2xl font-semibold text-emerald-200">
+              <div className="text-2xl font-semibold text-emerald-200 tabular-nums">
                 {validationSummary.ready}
               </div>
               <div className="text-xs text-emerald-100/70">rows ready</div>
             </div>
             <div className="rounded-2xl bg-red-500/10 p-3 ring-1 ring-red-500/20">
-              <div className="text-2xl font-semibold text-red-200">
+              <div className="text-2xl font-semibold text-red-200 tabular-nums">
                 {validationSummary.missingDate}
               </div>
               <div className="text-xs text-red-100/70">missing/invalid date</div>
             </div>
             <div className="rounded-2xl bg-sky-500/10 p-3 ring-1 ring-sky-500/20">
-              <div className="text-2xl font-semibold text-sky-200">
+              <div className="text-2xl font-semibold text-sky-200 tabular-nums">
                 {validationSummary.restRows}
               </div>
               <div className="text-xs text-sky-100/70">ΡΕΠΟ rows detected</div>
@@ -763,7 +783,7 @@ export function ImportPage() {
               Preview (first 5 rows)
             </div>
             <div className="overflow-auto">
-              <table className="w-full min-w-[720px] text-left text-xs">
+              <table className="w-full min-w-[720px] text-left text-xs tabular-nums">
                 <thead className="text-[var(--muted)]">
                   <tr>
                     {previewHeaders.map((h) => (
@@ -818,65 +838,83 @@ export function ImportPage() {
         </div>
       ) : null}
 
-      {importPlan ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
-          <div className="app-card max-h-[85vh] w-full max-w-2xl overflow-auto p-5">
-            <div className="text-sm font-medium">Confirm import changes</div>
-            <p className="mt-2 text-sm text-[var(--muted)]">
-              {importPlan.newRows.length} νέες εγγραφές,{' '}
-              {importPlan.updatedRows.length} εγγραφές προς ενημέρωση,{' '}
-              {importPlan.unchangedCount} αμετάβλητες.
-            </p>
-            <div className="mt-4 space-y-3">
-              {importPlan.updatedRows.map((row) => (
-                <div
-                  key={shiftKey(row.entry.date, row.entry.platform)}
-                  className="rounded-xl bg-white/[0.03] p-3 text-sm ring-1 ring-white/10"
-                >
-                  <div className="font-medium">
-                    {row.entry.date}
-                    {row.entry.platform ? ` · ${row.entry.platform}` : ''}
-                  </div>
-                  <div className="mt-1 text-xs text-[var(--muted)]">
-                    {row.changes
-                      .map(
-                        (change) =>
-                          `${change.label}: ${formatAmount(change.oldValue)} → ${formatAmount(change.newValue)}`,
-                      )
-                      .join(' · ')}
-                  </div>
+      <Dialog
+        open={importPlan != null}
+        onOpenChange={(open) => {
+          if (!open && !isImporting) setImportPlan(null)
+        }}
+      >
+        <DialogContent
+          className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+          showCloseButton={!isImporting}
+          onEscapeKeyDown={(event) => {
+            if (isImporting) event.preventDefault()
+          }}
+          onInteractOutside={(event) => {
+            if (isImporting) event.preventDefault()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Confirm import changes</DialogTitle>
+            <DialogDescription>
+              {importPlan ? (
+                <>
+                  <Numeric>{importPlan.newRows.length}</Numeric> νέες εγγραφές,{' '}
+                  <Numeric>{importPlan.updatedRows.length}</Numeric> εγγραφές προς ενημέρωση,{' '}
+                  <Numeric>{importPlan.unchangedCount}</Numeric> αμετάβλητες.
+                </>
+              ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {importPlan?.updatedRows.map((row) => (
+              <div
+                key={shiftKey(row.entry.date, row.entry.platform)}
+                className="rounded-xl bg-white/[0.03] p-3 text-sm ring-1 ring-white/10"
+              >
+                <div className="font-medium tabular-nums">
+                  {row.entry.date}
+                  {row.entry.platform ? ` · ${row.entry.platform}` : ''}
                 </div>
-              ))}
-            </div>
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setImportPlan(null)}
-                disabled={isImporting}
-                className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmImport('new-only')}
-                disabled={isImporting || importPlan.newRows.length === 0}
-                className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
-              >
-                Import only new ({importPlan.newRows.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmImport('upsert')}
-                disabled={isImporting}
-                className="btn-primary px-3 py-2 text-sm font-medium disabled:opacity-60"
-              >
-                Accept & update
-              </button>
-            </div>
+                <div className="mt-1 text-xs text-[var(--muted)] tabular-nums">
+                  {row.changes
+                    .map(
+                      (change) =>
+                        `${change.label}: ${formatAmount(change.oldValue)} → ${formatAmount(change.newValue)}`,
+                    )
+                    .join(' · ')}
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
-      ) : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setImportPlan(null)}
+              disabled={isImporting}
+              className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmImport('new-only')}
+              disabled={isImporting || !importPlan || importPlan.newRows.length === 0}
+              className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] tabular-nums hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+            >
+              Import only new ({importPlan?.newRows.length ?? 0})
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmImport('upsert')}
+              disabled={isImporting || !importPlan}
+              className="btn-primary px-3 py-2 text-sm font-medium disabled:opacity-60"
+            >
+              Accept & update
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

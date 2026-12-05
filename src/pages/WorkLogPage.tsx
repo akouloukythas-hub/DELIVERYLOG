@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Notebook, Plus } from '@phosphor-icons/react'
 import {
   endOfMonth,
   format,
@@ -10,6 +11,13 @@ import {
 } from 'date-fns'
 import { toast } from 'sonner'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog'
 import type { WorkEntryRow } from '../lib/types'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useDbUserId } from '../hooks/useDbUserId'
@@ -381,7 +389,7 @@ export function WorkLogPage() {
                 type="month"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
-                className="rounded-md bg-transparent px-2 py-1 text-sm ring-1 ring-[var(--border)]"
+                className="rounded-md bg-transparent px-2 py-1 text-sm tabular-nums ring-1 ring-[var(--border)]"
               />
             </div>
           </div>
@@ -405,9 +413,10 @@ export function WorkLogPage() {
           </button>
           <button
             onClick={openCreate}
-            className="btn-primary px-4 py-2 text-sm font-medium"
+            className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium"
           >
-            + Add entry
+            <Plus weight="regular" size={16} aria-hidden />
+            Add entry
           </button>
         </div>
       </header>
@@ -429,7 +438,7 @@ export function WorkLogPage() {
         </div>
       ) : bootstrapError || workspaceNotReady ? null : buckets.length === 0 ? (
         <div className="app-card p-8 text-center">
-          <div className="text-3xl">🧾</div>
+          <Notebook weight="regular" size={32} className="mx-auto text-[var(--muted2)]" aria-hidden />
           <div className="mt-3 text-lg font-semibold">No entries for this period</div>
           <p className="mx-auto mt-2 max-w-md text-sm text-[var(--muted)]">
             Add a shift manually or import a CSV or Excel file to start building your delivery history.
@@ -455,8 +464,8 @@ export function WorkLogPage() {
               >
                 <div className="sticky top-0 z-10 border-b border-[var(--border)] bg-zinc-900/95 px-4 py-3 backdrop-blur">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
-                    <div className="text-sm font-medium">{b.weekKey}</div>
-                    <div className="text-xs text-[var(--muted)]">
+                    <div className="text-sm font-medium tabular-nums">{b.weekKey}</div>
+                    <div className="text-xs text-[var(--muted)] tabular-nums">
                       Totals: {num(totals.hours)}h • {money(totals.wage)} • Tips{' '}
                       {money(totals.tips)} • Expenses {money(totals.expenses)}
                     </div>
@@ -468,18 +477,18 @@ export function WorkLogPage() {
                     <div key={e.id} className="rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="font-medium">{format(parseISO(e.date), 'yyyy-MM-dd')}</div>
+                          <div className="font-medium tabular-nums">{format(parseISO(e.date), 'yyyy-MM-dd')}</div>
                           <div className="mt-1 text-sm text-[var(--muted)]">{e.platform ?? 'No platform'}</div>
                         </div>
                         <div className="text-right">
-                          <div className="font-semibold">{money((e.daily_wage ?? 0) + (e.tips ?? 0) - expenses(e))}</div>
+                          <div className="font-semibold tabular-nums">{money((e.daily_wage ?? 0) + (e.tips ?? 0) - expenses(e))}</div>
                           <div className="text-xs text-[var(--muted2)]">net</div>
                         </div>
                       </div>
                       <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
-                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)]">{num(e.hours ?? 0)}</div><div className="text-[var(--muted2)]">hours</div></div>
-                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)]">{num(e.orders ?? 0)}</div><div className="text-[var(--muted2)]">orders</div></div>
-                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)]">{num(e.km ?? 0)}</div><div className="text-[var(--muted2)]">km</div></div>
+                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.hours ?? 0)}</div><div className="text-[var(--muted2)]">hours</div></div>
+                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.orders ?? 0)}</div><div className="text-[var(--muted2)]">orders</div></div>
+                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.km ?? 0)}</div><div className="text-[var(--muted2)]">km</div></div>
                       </div>
                       <div className="mt-4 flex justify-end gap-2">
                         <button onClick={() => openEdit(e)} className="btn-secondary px-3 py-1.5 text-xs hover:bg-white/10">Edit</button>
@@ -490,7 +499,7 @@ export function WorkLogPage() {
                 </div>
 
                 <div className="hidden overflow-auto md:block">
-                  <table className="w-full min-w-[980px] text-left text-sm">
+                  <table className="w-full min-w-[980px] text-left text-sm tabular-nums">
                     <thead className="bg-[var(--card)]">
                       <tr className="text-xs text-[var(--muted)]">
                         {[
@@ -569,48 +578,49 @@ export function WorkLogPage() {
 
 
 
-      {entryPendingDelete ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
-          <div className="app-card w-full max-w-md p-5">
-            <div className="text-lg font-semibold">Delete this entry?</div>
-            <p className="mt-2 text-sm text-[var(--muted)]">
-              {format(parseISO(entryPendingDelete.date), 'yyyy-MM-dd')} • {entryPendingDelete.platform ?? 'No platform'} will be permanently removed.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                onClick={() => setEntryPendingDelete(null)}
-                className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmDelete}
-                disabled={deleteMutation.isPending}
-                className="rounded-xl bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-400 disabled:opacity-60"
-              >
-                Delete
-              </button>
-            </div>
+      <Dialog
+        open={entryPendingDelete != null}
+        onOpenChange={(open) => {
+          if (!open) setEntryPendingDelete(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete this entry?</DialogTitle>
+            <DialogDescription className="tabular-nums">
+              {entryPendingDelete
+                ? `${format(parseISO(entryPendingDelete.date), 'yyyy-MM-dd')} • ${entryPendingDelete.platform ?? 'No platform'} will be permanently removed.`
+                : 'This shift will be permanently removed.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => setEntryPendingDelete(null)}
+              className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={confirmDelete}
+              disabled={deleteMutation.isPending || !entryPendingDelete}
+              className="rounded-xl bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-400 disabled:opacity-60"
+            >
+              Delete
+            </button>
           </div>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
-      {isModalOpen ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
-          <div className="app-card w-full max-w-2xl p-4">
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-medium">
-                {editing ? 'Edit entry' : 'New entry'}
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-md bg-white/5 px-2 py-1 text-xs ring-1 ring-[var(--border)] hover:bg-white/10"
-              >
-                Close
-              </button>
-            </div>
+      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editing ? 'Edit entry' : 'New entry'}</DialogTitle>
+            <DialogDescription>
+              {editing ? 'Update this shift.' : 'Log hours, earnings, and vehicle costs.'}
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="mt-4 max-h-[70vh] space-y-4 overflow-auto pr-1">
+          <div className="max-h-[70vh] space-y-4 overflow-auto pr-1">
               {!editing ? (
                 <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
                   <input
@@ -645,7 +655,7 @@ export function WorkLogPage() {
                           }
                           placeholder={key === 'fuel_cost' ? 'Optional' : undefined}
                           onChange={(e) => updateDraft(key, e.target.value)}
-                          className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)] focus:bg-black/20"
+                          className={`rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)] focus:bg-black/20 ${type === 'number' || type === 'date' ? 'tabular-nums' : ''}`}
                         />
                         {key === 'daily_wage' && !editing && !wageTouched
                           ? (() => {
@@ -655,7 +665,7 @@ export function WorkLogPage() {
                               const rate = isHoliday && holiday > 0 ? holiday : base
                               if (!(rate > 0 || allowance > 0)) return null
                               return (
-                                <span className="text-[11px] text-[var(--muted2)]">
+                                <span className="text-[11px] text-[var(--muted2)] tabular-nums">
                                   Auto · {rate.toFixed(2)} €/h + {allowance.toFixed(2)} € fuel
                                 </span>
                               )
@@ -696,17 +706,17 @@ export function WorkLogPage() {
               </button>
               </div>
             </div>
-          </div>
-        </div>
-      ) : null}
+          </DialogContent>
+      </Dialog>
 
-      {isDefaultsOpen ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
-          <div className="app-card w-full max-w-md p-5">
-            <div className="text-lg font-semibold">Shift defaults</div>
-            <p className="mt-1 text-sm text-[var(--muted)]">
+      <Dialog open={isDefaultsOpen} onOpenChange={setIsDefaultsOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Shift defaults</DialogTitle>
+            <DialogDescription>
               Saved for this workspace and used on new entries.
-            </p>
+            </DialogDescription>
+          </DialogHeader>
             <div className="mt-4 grid gap-3">
               {(
                 [
@@ -725,7 +735,7 @@ export function WorkLogPage() {
                     onChange={(e) =>
                       setDefaultsDraft((current) => ({ ...current, [key]: e.target.value }))
                     }
-                    className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)]"
+                    className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] tabular-nums ring-1 ring-[var(--border)]"
                   />
                 </label>
               ))}
@@ -761,9 +771,8 @@ export function WorkLogPage() {
                 Save
               </button>
             </div>
-          </div>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

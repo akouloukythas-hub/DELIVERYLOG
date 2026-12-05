@@ -1,30 +1,45 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import {
+  ChartBar,
+  CurrencyEur,
+  HandCoins,
+  Package,
+  Plus,
+  Timer,
+} from '@phosphor-icons/react'
+import { Numeric } from '../components/Numeric'
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   Legend,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { format, parseISO, startOfISOWeek } from 'date-fns'
+import { addMonths, differenceInCalendarDays, format, parseISO, startOfMonth } from 'date-fns'
+import { el } from 'date-fns/locale'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
-import { useAnalytics } from '../hooks/useAnalytics'
+import {
+  entryFuelCost,
+  entryNet,
+  entryRevenue,
+  percentDelta,
+  useAnalytics,
+} from '../hooks/useAnalytics'
 import { useDbUserId } from '../hooks/useDbUserId'
 import {
   getDefaultCustomRange,
+  previousDashboardPeriod,
   resolveDashboardPeriod,
+  trailingTwelveMonths,
   type CustomDateRange,
   type DashboardPeriod,
   type ResolvedDashboardPeriod,
@@ -39,6 +54,19 @@ const PERIODS: { id: DashboardPeriod; label: string }[] = [
   { id: 'custom', label: 'Προσαρμογή' },
 ]
 
+const WEEKDAYS = ['Δευ', 'Τρι', 'Τετ', 'Πεμ', 'Παρ', 'Σαβ', 'Κυρ']
+
+const TOOLTIP_STYLE = {
+  background: '#18181b',
+  border: '1px solid #27272a',
+  borderRadius: 12,
+  fontVariantNumeric: 'tabular-nums',
+}
+
+const AXIS_TICK = { fill: '#a1a1aa', fontSize: 12 }
+
+type CommittedPeriod = ResolvedDashboardPeriod & { kind: DashboardPeriod }
+
 function money(n: number) {
   return new Intl.NumberFormat('el-GR', {
     style: 'currency',
@@ -51,42 +79,128 @@ function num(n: number) {
   return new Intl.NumberFormat('el-GR', { maximumFractionDigits: 2 }).format(n)
 }
 
-function revenue(e: WorkEntryRow) {
-  return (e.daily_wage ?? 0) + (e.tips ?? 0)
-}
-
 function asNumber(value: unknown) {
   const n = Number(value ?? 0)
   return Number.isFinite(n) ? n : 0
 }
 
-const COLORS = ['#c084fc', '#60a5fa', '#34d399', '#fbbf24', '#fb7185', '#a78bfa']
+function deltaLabel(delta: number | null, pending: boolean) {
+  if (pending) return '…'
+  if (delta == null) return '—'
+  const formatted = new Intl.NumberFormat('el-GR', {
+    maximumFractionDigits: 1,
+    signDisplay: 'exceptZero',
+  }).format(delta)
+  return `${formatted}% έναντι προηγ. περιόδου`
+}
+
+function deltaClass(delta: number | null, pending: boolean) {
+  if (pending || delta == null || delta === 0) return 'text-[var(--muted2)]'
+  return delta > 0 ? 'text-emerald-400' : 'text-rose-400'
+}
+
+function bucketLabel(key: string) {
+  const parsed = parseISO(key.length === 7 ? `${key}-01` : key)
+  return format(parsed, key.length === 7 ? 'MMM yy' : 'd MMM', { locale: el })
+}
+
+function chartGrain(period: CommittedPeriod): 'day' | 'month' {
+  if (period.kind === 'year') return 'month'
+  const days = differenceInCalendarDays(parseISO(period.endDate), parseISO(period.startDate)) + 1
+  return days > 62 ? 'month' : 'day'
+}
+
+function timeSeries(entries: WorkEntryRow[], grain: 'day' | 'month') {
+  const map = new Map<string, { key: string; revenue: number; fuel: number; liters: number; km: number }>()
+  for (const e of entries) {
+    const day = e.date.slice(0, 10)
+    const key = grain === 'month' ? day.slice(0, 7) : day
+    const cur = map.get(key) ?? { key, revenue: 0, fuel: 0, liters: 0, km: 0 }
+    cur.revenue += entryRevenue(e)
+    cur.fuel += entryFuelCost(e)
+    cur.liters += e.fuel_liters ?? 0
+    cur.km += e.km ?? 0
+    map.set(key, cur)
+  }
+  return [...map.values()]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((row) => ({
+      label: bucketLabel(row.key),
+      revenue: row.revenue,
+      fuel: row.fuel,
+      litersPer100: row.km > 0 ? (row.liters / row.km) * 100 : 0,
+      eurPer100: row.km > 0 ? (row.fuel / row.km) * 100 : 0,
+    }))
+}
+
+function weekdaySeries(entries: WorkEntryRow[]) {
+  const buckets = WEEKDAYS.map((day) => ({ day, net: 0, hours: 0 }))
+  for (const e of entries) {
+    const idx = (parseISO(e.date.slice(0, 10)).getDay() + 6) % 7
+    buckets[idx].net += entryNet(e)
+    buckets[idx].hours += e.hours ?? 0
+  }
+  return buckets.map((bucket) => ({
+    day: bucket.day,
+    hourly: bucket.hours > 0 ? bucket.net / bucket.hours : 0,
+  }))
+}
+
+function seasonalSeries(entries: WorkEntryRow[], startDate: string, endDate: string) {
+  const keys: string[] = []
+  let cursor = startOfMonth(parseISO(startDate))
+  const last = startOfMonth(parseISO(endDate))
+  while (cursor <= last) {
+    keys.push(format(cursor, 'yyyy-MM'))
+    cursor = addMonths(cursor, 1)
+  }
+  const buckets = new Map(keys.map((key) => [key, { net: 0, hours: 0, orders: 0 }]))
+  for (const e of entries) {
+    const cur = buckets.get(e.date.slice(0, 7))
+    if (!cur) continue
+    cur.net += entryNet(e)
+    cur.hours += e.hours ?? 0
+    cur.orders += e.orders ?? 0
+  }
+  return keys.map((key) => {
+    const cur = buckets.get(key)!
+    return {
+      label: bucketLabel(key),
+      hourly: cur.hours > 0 ? cur.net / cur.hours : 0,
+      ordersPerHour: cur.hours > 0 ? cur.orders / cur.hours : 0,
+    }
+  })
+}
 
 function KpiCard({
   icon,
   label,
   value,
-  detail,
+  delta,
+  deltaPending,
   accent = 'from-fuchsia-400 to-indigo-400',
 }: {
-  icon: string
+  icon: ReactNode
   label: string
   value: string
-  detail: string
+  delta: number | null
+  deltaPending: boolean
   accent?: string
 }) {
   return (
     <div className="app-card p-4 transition hover:-translate-y-0.5 hover:ring-white/15">
       <div className="flex items-center justify-between gap-3">
-        <div className="text-xs font-medium uppercase tracking-[0.18em] text-[var(--muted)]">
+        <div className="min-w-0 text-xs font-medium uppercase leading-4 tracking-[0.12em] text-[var(--muted)]">
           {label}
         </div>
-        <div className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br ${accent} text-base shadow-lg shadow-black/20`}>
+        <div className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br ${accent} text-white shadow-lg shadow-black/20`}>
           {icon}
         </div>
       </div>
-      <div className="mt-4 text-2xl font-semibold tracking-tight">{value}</div>
-      <div className="mt-2 text-xs leading-5 text-[var(--muted2)]">{detail}</div>
+      <div className="mt-4 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className={`mt-2 text-xs leading-5 tabular-nums ${deltaClass(delta, deltaPending)}`}>
+        {deltaLabel(delta, deltaPending)}
+      </div>
     </div>
   )
 }
@@ -101,7 +215,7 @@ function ChartCard({
 }: {
   title: string
   subtitle: string
-  children: React.ReactNode
+  children: ReactNode
   isLoading: boolean
   empty: boolean
   rangeLabel: string
@@ -113,7 +227,7 @@ function ChartCard({
           <div className="text-sm font-medium">{title}</div>
           <div className="mt-1 text-xs text-[var(--muted2)]">{subtitle}</div>
         </div>
-        <div className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-[var(--muted2)] ring-1 ring-white/10">
+        <div className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-[var(--muted2)] tabular-nums ring-1 ring-white/10">
           {isLoading ? 'Loading' : empty ? 'No data' : rangeLabel}
         </div>
       </div>
@@ -123,7 +237,7 @@ function ChartCard({
         ) : empty ? (
           <div className="grid h-full place-items-center rounded-xl bg-white/5 p-6 text-center text-sm text-[var(--muted)]">
             <div>
-              <div className="text-2xl">🗂️</div>
+              <ChartBar weight="regular" size={28} className="mx-auto text-[var(--muted2)]" aria-hidden />
               <div className="mt-2 font-medium text-[var(--fg)]">No entries yet</div>
               <div className="mt-1">Add a shift or import a CSV to unlock this chart.</div>
             </div>
@@ -139,10 +253,10 @@ function ChartCard({
 export function DashboardPage() {
   const [period, setPeriod] = useState<DashboardPeriod>('month')
   const [customRange, setCustomRange] = useState<CustomDateRange>(getDefaultCustomRange)
-  const [committedPeriod, setCommittedPeriod] = useState<ResolvedDashboardPeriod>(() => {
+  const [committedPeriod, setCommittedPeriod] = useState<CommittedPeriod>(() => {
     const resolved = resolveDashboardPeriod('month')
     if (!resolved) throw new Error('Month period failed to resolve')
-    return resolved
+    return { ...resolved, kind: 'month' }
   })
 
   useEffect(() => {
@@ -152,15 +266,27 @@ export function DashboardPage() {
       current.startDate === next.startDate &&
       current.endDate === next.endDate &&
       current.label === next.label &&
-      current.shortLabel === next.shortLabel
+      current.shortLabel === next.shortLabel &&
+      current.kind === period
         ? current
-        : next,
+        : { ...next, kind: period },
     )
   }, [period, customRange])
+
+  const previousPeriod = previousDashboardPeriod(committedPeriod.kind, committedPeriod)
+  const seasonalRange = trailingTwelveMonths(committedPeriod.endDate)
 
   const analytics = useAnalytics({
     startDate: committedPeriod.startDate,
     endDate: committedPeriod.endDate,
+  })
+  const previousAnalytics = useAnalytics({
+    startDate: previousPeriod?.startDate ?? committedPeriod.startDate,
+    endDate: previousPeriod?.endDate ?? committedPeriod.endDate,
+  })
+  const seasonal = useAnalytics({
+    startDate: seasonalRange?.startDate ?? committedPeriod.startDate,
+    endDate: seasonalRange?.endDate ?? committedPeriod.endDate,
   })
   const workspaceQuery = useActiveWorkspaceId()
   const dbUserId = useDbUserId()
@@ -193,7 +319,6 @@ export function DashboardPage() {
         : 'Failed to load entries')) ||
     null
 
-  // Missing user/workspace after fetch = sync still racing, not a hard failure.
   const workspaceNotReady =
     !bootstrapError &&
     !workspaceQuery.isLoading &&
@@ -201,75 +326,29 @@ export function DashboardPage() {
     dbUserId.isFetched &&
     (!dbUserId.data || !workspaceId)
 
-  const dailySeries = useMemo(() => {
-    const map = new Map<string, { date: string; total: number; tips: number }>()
-    for (const e of entries) {
-      const key = e.date
-      const cur = map.get(key) ?? { date: key, total: 0, tips: 0 }
-      cur.total += revenue(e)
-      cur.tips += e.tips ?? 0
-      map.set(key, cur)
-    }
-    return [...map.values()].sort((a, b) => a.date.localeCompare(b.date))
-  }, [entries])
+  const grain = useMemo(() => chartGrain(committedPeriod), [committedPeriod])
 
-  const weekdaySeries = useMemo(() => {
-    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-    const buckets = new Array(7).fill(0).map((_, i) => ({ day: names[i], hours: 0 }))
-    for (const e of entries) {
-      const d = parseISO(e.date)
-      const idx = (d.getDay() + 6) % 7 // Mon=0 ... Sun=6
-      buckets[idx].hours += e.hours ?? 0
-    }
-    return buckets
-  }, [entries])
-
-  const platformSeries = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const e of entries) {
-      const p = (e.platform ?? 'Unknown').trim() || 'Unknown'
-      map.set(p, (map.get(p) ?? 0) + revenue(e))
-    }
-    return [...map.entries()]
-      .map(([platform, value]) => ({ platform, value }))
-      .sort((a, b) => b.value - a.value)
-  }, [entries])
-
-  const fuelWeeklySeries = useMemo(() => {
-    const map = new Map<
-      string,
-      { week: string; fuelPriceSum: number; fuelPriceN: number; liters: number; km: number }
-    >()
-
-    for (const e of entries) {
-      const d = startOfISOWeek(parseISO(e.date))
-      const key = format(d, 'yyyy-MM-dd')
-      const cur =
-        map.get(key) ??
-        { week: key, fuelPriceSum: 0, fuelPriceN: 0, liters: 0, km: 0 }
-
-      if ((e.fuel_price_per_liter ?? 0) > 0) {
-        cur.fuelPriceSum += e.fuel_price_per_liter ?? 0
-        cur.fuelPriceN += 1
-      }
-
-      cur.liters += e.fuel_liters ?? 0
-      cur.km += e.km ?? 0
-
-      map.set(key, cur)
-    }
-
-    return [...map.values()]
-      .sort((a, b) => a.week.localeCompare(b.week))
-      .map((w) => ({
-        week: w.week,
-        fuelPrice: w.fuelPriceN > 0 ? w.fuelPriceSum / w.fuelPriceN : 0,
-        consumption: w.km > 0 ? (w.liters / w.km) * 100 : 0,
-      }))
-  }, [entries])
+  const flowSeries = useMemo(() => timeSeries(entries, grain), [entries, grain])
+  const weekday = useMemo(() => weekdaySeries(entries), [entries])
+  const months = useMemo(
+    () =>
+      seasonalSeries(
+        seasonal.entries,
+        seasonalRange?.startDate ?? committedPeriod.startDate,
+        seasonalRange?.endDate ?? committedPeriod.endDate,
+      ),
+    [seasonal.entries, seasonalRange, committedPeriod.startDate, committedPeriod.endDate],
+  )
 
   const isLoading = entriesQuery.isLoading
   const isEmpty = entries.length === 0
+  const deltaPending = isLoading || previousAnalytics.query.isLoading
+  const canCompare = previousPeriod != null
+
+  function delta(current: number, previous: number) {
+    if (!canCompare || deltaPending) return null
+    return percentDelta(current, previous)
+  }
 
   return (
     <section className="space-y-6">
@@ -307,7 +386,7 @@ export function DashboardPage() {
                       onChange={(event) =>
                         setCustomRange((current) => ({ ...current, from: event.target.value }))
                       }
-                      className="rounded-md bg-transparent px-2 py-1 text-sm ring-1 ring-[var(--border)]"
+                      className="rounded-md bg-transparent px-2 py-1 text-sm tabular-nums ring-1 ring-[var(--border)]"
                     />
                   </label>
                   <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
@@ -318,7 +397,7 @@ export function DashboardPage() {
                       onChange={(event) =>
                         setCustomRange((current) => ({ ...current, to: event.target.value }))
                       }
-                      className="rounded-md bg-transparent px-2 py-1 text-sm ring-1 ring-[var(--border)]"
+                      className="rounded-md bg-transparent px-2 py-1 text-sm tabular-nums ring-1 ring-[var(--border)]"
                     />
                   </label>
                 </div>
@@ -327,7 +406,7 @@ export function DashboardPage() {
                 ) : null}
               </div>
             ) : null}
-            <div className="mt-4 text-xs font-medium tracking-[0.04em] text-[var(--brand)]">
+            <div className="mt-4 text-xs font-medium tracking-[0.04em] text-[var(--brand)] tabular-nums">
               {committedPeriod.label}
             </div>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight">Dashboard</h1>
@@ -336,8 +415,9 @@ export function DashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link to="/work-log" className="btn-primary px-4 py-2 text-sm font-medium">
-              + Add entry
+            <Link to="/work-log" className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium">
+              <Plus weight="regular" size={16} aria-hidden />
+              Add entry
             </Link>
             <Link to="/import" className="btn-secondary px-4 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]">
               Import CSV
@@ -350,7 +430,13 @@ export function DashboardPage() {
               ? 'Loading your delivery performance…'
               : isEmpty
                 ? 'Start by adding your first shift or importing a CSV.'
-                : `You made ${money(analytics.totalComp)} net from ${num(analytics.totalOrders)} orders. ${committedPeriod.label}.`}
+                : (
+                    <>
+                      You made <Numeric>{money(analytics.totalComp)}</Numeric> net from{' '}
+                      <Numeric>{num(analytics.totalOrders)}</Numeric> orders.{' '}
+                      <Numeric>{committedPeriod.label}</Numeric>.
+                    </>
+                  )}
           </div>
         </div>
       </header>
@@ -367,182 +453,174 @@ export function DashboardPage() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
-          icon="💶"
-          label="Total Pay"
+          icon={<CurrencyEur weight="regular" size={18} aria-hidden />}
+          label="Καθαρά έσοδα"
           value={isLoading ? '—' : money(analytics.totalComp)}
-          detail={`Revenue ${isLoading ? '—' : money(analytics.totalRevenue)} • Expenses ${isLoading ? '—' : money(analytics.totalExpenses)}`}
+          delta={delta(analytics.totalComp, previousAnalytics.totalComp)}
+          deltaPending={deltaPending}
         />
         <KpiCard
-          icon="⏱️"
-          label="Avg Hourly"
+          icon={<Timer weight="regular" size={18} aria-hidden />}
+          label="Καθαρή ωριαία"
           value={isLoading ? '—' : `${money(analytics.avgHourly)}/h`}
-          detail="Net pay divided by total logged hours."
+          delta={delta(analytics.avgHourly, previousAnalytics.avgHourly)}
+          deltaPending={deltaPending}
           accent="from-sky-400 to-cyan-400"
         />
         <KpiCard
-          icon="🛣️"
-          label="Route Efficiency"
-          value={isLoading ? '—' : `${num(analytics.avgConsumptionPer100)} L/100km`}
-          detail={isLoading ? '—' : `${money(analytics.costPerKm)}/km average cost`}
-          accent="from-emerald-400 to-teal-400"
+          icon={<Package weight="regular" size={18} aria-hidden />}
+          label="Παραγγελίες / ώρα"
+          value={isLoading ? '—' : num(analytics.ordersPerHour)}
+          delta={delta(analytics.ordersPerHour, previousAnalytics.ordersPerHour)}
+          deltaPending={deltaPending}
+          accent="from-amber-300 to-orange-400"
         />
         <KpiCard
-          icon="📦"
-          label="Orders"
-          value={isLoading ? '—' : num(analytics.totalOrders)}
-          detail={`Avg/day ${isLoading ? '—' : num(analytics.avgOrdersPerDay)}`}
-          accent="from-amber-300 to-orange-400"
+          icon={<HandCoins weight="regular" size={18} aria-hidden />}
+          label="Μέσο tip / παραγγελία"
+          value={isLoading ? '—' : money(analytics.avgTipPerOrder)}
+          delta={delta(analytics.avgTipPerOrder, previousAnalytics.avgTipPerOrder)}
+          deltaPending={deltaPending}
+          accent="from-emerald-400 to-teal-400"
         />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
         <ChartCard
-          title="Daily revenue (Total vs Tips)"
-          subtitle="Track gross earnings and tips over time."
+          title="Έσοδα και καύσιμα"
+          subtitle="Μεροκάματο και tips απέναντι στο κόστος καυσίμου."
           isLoading={isLoading}
           empty={isEmpty}
           rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={dailySeries}>
+            <AreaChart data={flowSeries}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis
-                dataKey="date"
-                minTickGap={24}
-                interval="preserveStartEnd"
-                tick={{ fill: '#a1a1aa', fontSize: 12 }}
-              />
-              <YAxis tick={{ fill: '#a1a1aa', fontSize: 12 }} />
+              <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <YAxis tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={{
-                  background: '#18181b',
-                  border: '1px solid #27272a',
-                  borderRadius: 12,
-                }}
-                formatter={(value, name) => [name === 'hours' ? `${num(asNumber(value))}h` : money(asNumber(value)), name]}
+                contentStyle={TOOLTIP_STYLE}
+                formatter={(value, name) => [money(asNumber(value)), name]}
               />
               <Legend />
               <Area
                 type="monotone"
-                dataKey="total"
-                name="Total"
+                dataKey="revenue"
+                name="Έσοδα"
                 stroke="#c084fc"
                 fill="rgba(192,132,252,0.18)"
-                dot={dailySeries.length === 1 ? { r: 4 } : false}
+                dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
               <Area
                 type="monotone"
-                dataKey="tips"
-                name="Tips"
-                stroke="#60a5fa"
-                fill="rgba(96,165,250,0.14)"
-                dot={dailySeries.length === 1 ? { r: 4 } : false}
+                dataKey="fuel"
+                name="Καύσιμα"
+                stroke="#fbbf24"
+                fill="rgba(251,191,36,0.14)"
+                dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
             </AreaChart>
           </ResponsiveContainer>
         </ChartCard>
 
         <ChartCard
-          title="Hours by weekday"
-          subtitle="Spot your busiest delivery days."
+          title="Απόδοση ανά ημέρα"
+          subtitle="Καθαρά €/h από Δευτέρα έως Κυριακή."
           isLoading={isLoading}
           empty={isEmpty}
           rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weekdaySeries}>
+            <BarChart data={weekday}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis
-                dataKey="day"
-                minTickGap={24}
-                interval="preserveStartEnd"
-                tick={{ fill: '#a1a1aa', fontSize: 12 }}
-              />
-              <YAxis tick={{ fill: '#a1a1aa', fontSize: 12 }} />
+              <XAxis dataKey="day" tick={AXIS_TICK} />
+              <YAxis tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={{
-                  background: '#18181b',
-                  border: '1px solid #27272a',
-                  borderRadius: 12,
-                }}
-                formatter={(value) => `${num(asNumber(value))}h`}
+                contentStyle={TOOLTIP_STYLE}
+                formatter={(value) => [`${money(asNumber(value))}/h`, 'Καθαρή ωριαία']}
               />
-              <Bar dataKey="hours" fill="rgba(192,132,252,0.5)" stroke="#c084fc" />
+              <Bar dataKey="hourly" name="Καθαρή ωριαία" fill="rgba(192,132,252,0.5)" stroke="#c084fc" />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
 
         <ChartCard
-          title="Revenue by platform"
-          subtitle="Understand which platforms drive your income."
-          isLoading={isLoading}
-          empty={isEmpty}
-          rangeLabel={committedPeriod.shortLabel}
+          title="Εποχική τάση"
+          subtitle="Μηνιαία καθαρή ωριαία και παραγγελίες ανά ώρα."
+          isLoading={seasonal.query.isLoading}
+          empty={seasonal.entries.length === 0}
+          rangeLabel="12 μήνες"
         >
           <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
+            <LineChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <XAxis dataKey="label" minTickGap={16} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <YAxis yAxisId="hourly" tick={AXIS_TICK} />
+              <YAxis yAxisId="orders" orientation="right" tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={{
-                  background: '#18181b',
-                  border: '1px solid #27272a',
-                  borderRadius: 12,
-                }}
-                formatter={(value) => money(asNumber(value))}
+                contentStyle={TOOLTIP_STYLE}
+                formatter={(value, name) => [
+                  name === 'Παραγγελίες/ώρα' ? num(asNumber(value)) : `${money(asNumber(value))}/h`,
+                  name,
+                ]}
               />
               <Legend />
-              <Pie
-                data={platformSeries}
-                dataKey="value"
-                nameKey="platform"
-                outerRadius={90}
-              >
-                {platformSeries.map((_, i) => (
-                  <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                ))}
-              </Pie>
-            </PieChart>
+              <Line
+                yAxisId="hourly"
+                type="monotone"
+                dataKey="hourly"
+                name="€/h"
+                stroke="#c084fc"
+                dot={months.length === 1 ? { r: 4 } : false}
+              />
+              <Line
+                yAxisId="orders"
+                type="monotone"
+                dataKey="ordersPerHour"
+                name="Παραγγελίες/ώρα"
+                stroke="#60a5fa"
+                dot={months.length === 1 ? { r: 4 } : false}
+              />
+            </LineChart>
           </ResponsiveContainer>
         </ChartCard>
 
         <ChartCard
-          title="Fuel price & consumption trend (weekly)"
-          subtitle="Compare fuel price with vehicle consumption."
+          title="Κατανάλωση"
+          subtitle="Λίτρα και κόστος καυσίμου ανά 100 km."
           isLoading={isLoading}
           empty={isEmpty}
           rangeLabel={committedPeriod.shortLabel}
         >
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={fuelWeeklySeries}>
+            <LineChart data={flowSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis
-                dataKey="week"
-                minTickGap={24}
-                interval="preserveStartEnd"
-                tick={{ fill: '#a1a1aa', fontSize: 12 }}
-              />
-              <YAxis tick={{ fill: '#a1a1aa', fontSize: 12 }} />
+              <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <YAxis yAxisId="liters" tick={AXIS_TICK} />
+              <YAxis yAxisId="euros" orientation="right" tick={AXIS_TICK} />
               <Tooltip
-                contentStyle={{
-                  background: '#18181b',
-                  border: '1px solid #27272a',
-                  borderRadius: 12,
-                }}
-                formatter={(value, name) => [name === 'Fuel €/L' ? money(asNumber(value)) : `${num(asNumber(value))} L/100km`, name]}
+                contentStyle={TOOLTIP_STYLE}
+                formatter={(value, name) => [
+                  name === 'L/100km' ? `${num(asNumber(value))} L` : money(asNumber(value)),
+                  name,
+                ]}
               />
               <Legend />
               <Line
+                yAxisId="liters"
                 type="monotone"
-                dataKey="fuelPrice"
-                name="Fuel €/L"
-                stroke="#60a5fa"
-                dot={fuelWeeklySeries.length === 1 ? { r: 4 } : false}
-              />
-              <Line
-                type="monotone"
-                dataKey="consumption"
+                dataKey="litersPer100"
                 name="L/100km"
                 stroke="#c084fc"
-                dot={fuelWeeklySeries.length === 1 ? { r: 4 } : false}
+                dot={flowSeries.length === 1 ? { r: 4 } : false}
+              />
+              <Line
+                yAxisId="euros"
+                type="monotone"
+                dataKey="eurPer100"
+                name="€/100km"
+                stroke="#34d399"
+                dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
             </LineChart>
           </ResponsiveContainer>
@@ -551,4 +629,3 @@ export function DashboardPage() {
     </section>
   )
 }
-

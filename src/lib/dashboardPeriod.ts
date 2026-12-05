@@ -1,4 +1,5 @@
 import {
+  differenceInCalendarDays,
   endOfISOWeek,
   endOfMonth,
   endOfYear,
@@ -9,6 +10,8 @@ import {
   startOfMonth,
   startOfYear,
   subDays,
+  subMonths,
+  subYears,
 } from 'date-fns'
 import { el } from 'date-fns/locale'
 
@@ -135,5 +138,63 @@ export function resolveDashboardPeriod(
     endDate: toLocalISODate(end),
     label: `Ετήσια · ${format(now, 'yyyy')}`,
     shortLabel: 'Έτος',
+  }
+}
+
+function buildResolved(
+  start: Date,
+  end: Date,
+  prefix: string,
+  shortLabel: string,
+): ResolvedDashboardPeriod {
+  const span = formatSpan(start, end)
+  return {
+    startDate: toLocalISODate(start),
+    endDate: toLocalISODate(end),
+    label: `${prefix} · ${span.full}`,
+    shortLabel,
+  }
+}
+
+export function previousDashboardPeriod(
+  period: DashboardPeriod,
+  current: ResolvedDashboardPeriod,
+): ResolvedDashboardPeriod | null {
+  const start = parseLocalISODate(current.startDate)
+  const end = parseLocalISODate(current.endDate)
+  if (!start || !end || start > end) return null
+
+  if (period === 'day') {
+    const prev = subDays(start, 1)
+    return buildResolved(prev, prev, 'Προηγούμενη ημέρα', 'Προηγ.')
+  }
+
+  if (period === 'week') {
+    const prevStart = startOfISOWeek(subDays(start, 1))
+    return buildResolved(prevStart, endOfISOWeek(prevStart), 'Προηγούμενη εβδομάδα', 'Προηγ.')
+  }
+
+  if (period === 'month') {
+    const prevStart = startOfMonth(subMonths(start, 1))
+    return buildResolved(prevStart, endOfMonth(prevStart), 'Προηγούμενος μήνας', 'Προηγ.')
+  }
+
+  if (period === 'year') {
+    const prevStart = startOfYear(subYears(start, 1))
+    return buildResolved(prevStart, endOfYear(prevStart), 'Προηγούμενο έτος', 'Προηγ.')
+  }
+
+  const length = differenceInCalendarDays(end, start) + 1
+  const prevEnd = subDays(start, 1)
+  const prevStart = subDays(prevEnd, length - 1)
+  return buildResolved(prevStart, prevEnd, 'Προηγούμενη περίοδος', 'Προηγ.')
+}
+
+export function trailingTwelveMonths(endDate: string): { startDate: string; endDate: string } | null {
+  const end = parseLocalISODate(endDate)
+  if (!end) return null
+  return {
+    startDate: toLocalISODate(startOfMonth(subMonths(end, 11))),
+    endDate,
   }
 }
