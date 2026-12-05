@@ -11,7 +11,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     <>
       <SignedIn>{children}</SignedIn>
       <SignedOut>
-        <div className="mx-auto max-w-2xl rounded-2xl bg-[var(--card)] p-6 ring-1 ring-[var(--border)]">
+        <div className="mx-auto max-w-2xl rounded-2xl bg-[var(--card)] p-6 shadow-[var(--shadow)]">
           <div className="text-xs font-medium tracking-wide text-[var(--muted)]">
             WorkTrack Pro
           </div>
@@ -23,12 +23,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <SignInButton mode="modal">
-              <button className="rounded-lg bg-white/10 px-3 py-2 text-sm font-medium ring-1 ring-[var(--border)] hover:bg-white/20">
+              <button className="btn-primary px-3 py-2 text-sm font-medium">
                 Sign in
               </button>
             </SignInButton>
             <SignUpButton mode="modal">
-              <button className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10">
+              <button className="btn-secondary px-3 py-2 text-sm">
                 Create account
               </button>
             </SignUpButton>

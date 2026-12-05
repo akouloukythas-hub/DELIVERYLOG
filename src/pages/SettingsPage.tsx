@@ -1,0 +1,115 @@
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { QueryErrorBanner } from '../components/QueryErrorBanner'
+import { useWorkspaceSettings } from '../hooks/useWorkspaceSettings'
+function settingNumber(value: number | string | null | undefined) {
+  const n = Number(value ?? 0)
+  return Number.isFinite(n) ? n : 0
+}
+
+function parseNonNegative(raw: string, label: string) {
+  const trimmed = raw.trim()
+  const n = trimmed === '' ? 0 : Number(trimmed)
+  if (!Number.isFinite(n) || n < 0) {
+    throw new Error(`${label} πρέπει να είναι αριθμός μεγαλύτερος ή ίσος με 0`)
+  }
+  return n
+}
+
+export function SettingsPage() {
+  const { query, saveMutation } = useWorkspaceSettings()
+  const settings = query.data
+  const [draft, setDraft] = useState({
+    default_hourly_rate: '0',
+    holiday_hourly_rate: '0',
+    default_fuel_allowance: '0',
+    default_platform: '',
+  })
+
+  useEffect(() => {
+    setDraft({
+      default_hourly_rate: String(settingNumber(settings?.default_hourly_rate)),
+      holiday_hourly_rate: String(settingNumber(settings?.holiday_hourly_rate)),
+      default_fuel_allowance: String(settingNumber(settings?.default_fuel_allowance)),
+      default_platform: settings?.default_platform ?? '',
+    })
+  }, [settings])
+
+  async function save() {
+    try {
+      await saveMutation.mutateAsync({
+        default_hourly_rate: parseNonNegative(draft.default_hourly_rate, 'Ωρομίσθιο'),
+        holiday_hourly_rate: parseNonNegative(draft.holiday_hourly_rate, 'Ωρομίσθιο αργίας'),
+        default_fuel_allowance: parseNonNegative(draft.default_fuel_allowance, 'Επίδομα καυσίμου'),
+        default_platform: draft.default_platform.trim() || null,
+      })
+      toast.success('Οι ρυθμίσεις αποθηκεύτηκαν')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Αποτυχία αποθήκευσης')
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      {query.isError ? (
+        <QueryErrorBanner
+          title="Δεν φορτώθηκαν οι ρυθμίσεις"
+          message={query.error instanceof Error ? query.error.message : 'Settings lookup failed'}
+        />
+      ) : null}
+      <form
+        className="app-card corner-shell grid max-w-xl gap-4 p-5"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <div>
+          <h2 className="text-base font-semibold leading-[1.3]">Βάρδια</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Τα ποσά χρησιμοποιούνται στις νέες καταχωρήσεις.
+          </p>
+        </div>
+        {(
+          [
+            ['default_hourly_rate', 'Βασικό ωρομίσθιο €/h'],
+            ['holiday_hourly_rate', 'Ωρομίσθιο αργίας €/h'],
+            ['default_fuel_allowance', 'Ημερήσιο επίδομα καυσίμου €'],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+            {label}
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={draft[key]}
+              onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))}
+              className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] tabular-nums ring-1 ring-[var(--border-default)]"
+            />
+          </label>
+        ))}
+        <label className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+          Προεπιλεγμένη πλατφόρμα
+          <input
+            value={draft.default_platform}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, default_platform: event.target.value }))
+            }
+            placeholder="Wolt"
+            className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-default)] placeholder:text-[var(--text-muted)]"
+          />
+        </label>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={saveMutation.isPending || query.isLoading}
+            className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
+          >
+            Αποθήκευση
+          </button>
+        </div>
+      </form>
+    </section>
+  )
+}

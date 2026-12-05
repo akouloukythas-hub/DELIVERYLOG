@@ -1,32 +1,47 @@
 import { useAuth } from '@clerk/clerk-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect } from 'react'
+import { toast } from 'sonner'
+
+const SYNC_TOAST_ID = 'account-sync'
 
 // Module-level: survives StrictMode remount (refs reset) so we don't double-fire sync.
 const autoSyncedUserIds = new Set<string>()
 let inFlightSync: Promise<void> | null = null
 
+function showSyncError(message: string, onRetry: () => void) {
+  toast.error('Ο λογαριασμός δεν συνδέθηκε', {
+    id: SYNC_TOAST_ID,
+    description: `${message}. Το sync δημιουργεί user/workspace στο Supabase. Χρειάζεται τοπικό /api/clerk-sync και server secrets στο .env.local.`,
+    duration: Infinity,
+    closeButton: true,
+    style: {
+      background: 'var(--negative-bg)',
+      color: 'var(--negative)',
+      border: '1px solid var(--negative)',
+    },
+    action: {
+      label: 'Δοκίμασε ξανά',
+      onClick: () => onRetry(),
+    },
+  })
+}
+
 export function FirstLoginSync() {
   const { getToken, isLoaded, isSignedIn, userId } = useAuth()
   const queryClient = useQueryClient()
-  const [error, setError] = useState<string | null>(null)
-  const [isSyncing, setIsSyncing] = useState(false)
 
   const runSync = useCallback(async () => {
     if (inFlightSync) {
-      setIsSyncing(true)
       try {
         await inFlightSync
+        toast.dismiss(SYNC_TOAST_ID)
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Sync failed')
-      } finally {
-        setIsSyncing(false)
+        showSyncError(e instanceof Error ? e.message : 'Sync failed', () => void runSync())
       }
       return
     }
 
-    setIsSyncing(true)
-    setError(null)
     inFlightSync = (async () => {
       try {
         // Use the default Clerk session JWT (not the Supabase template) so
@@ -58,10 +73,9 @@ export function FirstLoginSync() {
 
     try {
       await inFlightSync
+      toast.dismiss(SYNC_TOAST_ID)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Sync failed')
-    } finally {
-      setIsSyncing(false)
+      showSyncError(e instanceof Error ? e.message : 'Sync failed', () => void runSync())
     }
   }, [getToken, queryClient])
 
@@ -72,25 +86,5 @@ export function FirstLoginSync() {
     void runSync()
   }, [isLoaded, isSignedIn, userId, runSync])
 
-  if (!error) return null
-
-  return (
-    <div className="mb-4 rounded-xl bg-[var(--card)] p-4 text-sm text-[var(--muted)] ring-1 ring-[var(--border)]">
-      <div className="font-medium text-[var(--fg)]">Account sync failed</div>
-      <div className="mt-1">{error}</div>
-      <p className="mt-2 text-xs text-[var(--muted2)]">
-        Το sync δημιουργεί user/workspace στο Supabase. Χρειάζεται τοπικό{' '}
-        <code className="text-[var(--fg)]">/api/clerk-sync</code> και server
-        secrets στο <code className="text-[var(--fg)]">.env.local</code>.
-      </p>
-      <button
-        type="button"
-        disabled={isSyncing}
-        onClick={() => void runSync()}
-        className="mt-3 rounded-lg bg-white/5 px-3 py-1.5 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] hover:bg-white/10 disabled:opacity-50"
-      >
-        {isSyncing ? 'Retrying…' : 'Retry sync'}
-      </button>
-    </div>
-  )
+  return null
 }

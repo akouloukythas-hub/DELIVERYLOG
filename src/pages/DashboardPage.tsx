@@ -8,7 +8,6 @@ import {
   Plus,
   Timer,
 } from '@phosphor-icons/react'
-import { Numeric } from '../components/Numeric'
 import {
   Area,
   AreaChart,
@@ -25,6 +24,8 @@ import {
 } from 'recharts'
 import { addMonths, differenceInCalendarDays, format, parseISO, startOfMonth } from 'date-fns'
 import { el } from 'date-fns/locale'
+import { usePageChrome } from '../components/PageChrome'
+import { cn } from '../lib/utils'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import {
@@ -57,13 +58,16 @@ const PERIODS: { id: DashboardPeriod; label: string }[] = [
 const WEEKDAYS = ['Δευ', 'Τρι', 'Τετ', 'Πεμ', 'Παρ', 'Σαβ', 'Κυρ']
 
 const TOOLTIP_STYLE = {
-  background: '#18181b',
-  border: '1px solid #27272a',
+  background: 'var(--bg-surface)',
+  border: 'none',
   borderRadius: 12,
+  boxShadow: 'var(--shadow)',
+  color: 'var(--text-primary)',
   fontVariantNumeric: 'tabular-nums',
 }
 
-const AXIS_TICK = { fill: '#a1a1aa', fontSize: 12 }
+const AXIS_TICK = { fill: 'var(--text-muted)', fontSize: 12 }
+const GRID_STROKE = 'var(--border-default)'
 
 type CommittedPeriod = ResolvedDashboardPeriod & { kind: DashboardPeriod }
 
@@ -84,19 +88,82 @@ function asNumber(value: unknown) {
   return Number.isFinite(n) ? n : 0
 }
 
-function deltaLabel(delta: number | null, pending: boolean) {
-  if (pending) return '…'
-  if (delta == null) return '—'
+function splitAmount(amount: number) {
+  const formatted = new Intl.NumberFormat('el-GR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(amount))
+  const [whole, fraction = '00'] = formatted.split(',')
+  return { sign: amount < 0 ? '−' : '', whole, fraction }
+}
+
+function HeroNumber({
+  amount,
+  currency = false,
+  suffix,
+}: {
+  amount: number
+  currency?: boolean
+  suffix?: string
+}) {
+  const parts = splitAmount(amount)
+  return (
+    <span className="tabular-nums">
+      <span className="text-3xl font-semibold leading-[1.1] text-[var(--text-primary)]">
+        {parts.sign}
+        {parts.whole}
+      </span>
+      <span className="text-lg font-medium text-[var(--text-muted)]">
+        ,{parts.fraction}
+        {currency ? ' €' : ''}
+        {suffix ?? ''}
+      </span>
+    </span>
+  )
+}
+
+function DeltaPill({
+  delta,
+  pending,
+  lowerIsBetter = false,
+}: {
+  delta: number | null
+  pending: boolean
+  lowerIsBetter?: boolean
+}) {
+  if (pending) {
+    return (
+      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
+        …
+      </span>
+    )
+  }
+  if (delta == null) {
+    return (
+      <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
+        —
+      </span>
+    )
+  }
+  const rising = delta > 0
+  const favorable = delta === 0 ? null : lowerIsBetter ? !rising : rising
+  const tone =
+    favorable == null
+      ? 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+      : favorable
+        ? 'bg-[var(--positive-bg)] text-[var(--positive)]'
+        : 'bg-[var(--negative-bg)] text-[var(--negative)]'
   const formatted = new Intl.NumberFormat('el-GR', {
     maximumFractionDigits: 1,
     signDisplay: 'exceptZero',
   }).format(delta)
-  return `${formatted}% έναντι προηγ. περιόδου`
-}
-
-function deltaClass(delta: number | null, pending: boolean) {
-  if (pending || delta == null || delta === 0) return 'text-[var(--muted2)]'
-  return delta > 0 ? 'text-emerald-400' : 'text-rose-400'
+  const arrow = delta === 0 ? '' : rising ? '↗ ' : '↘ '
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${tone}`}>
+      {arrow}
+      {formatted}%
+    </span>
+  )
 }
 
 function bucketLabel(key: string) {
@@ -178,28 +245,29 @@ function KpiCard({
   value,
   delta,
   deltaPending,
-  accent = 'from-fuchsia-400 to-indigo-400',
+  lowerIsBetter = false,
 }: {
   icon: ReactNode
   label: string
-  value: string
+  value: ReactNode
   delta: number | null
   deltaPending: boolean
-  accent?: string
+  lowerIsBetter?: boolean
 }) {
   return (
-    <div className="app-card p-4 transition hover:-translate-y-0.5 hover:ring-white/15">
+    <div className="app-card p-4 md:p-5">
       <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 text-xs font-medium uppercase leading-4 tracking-[0.12em] text-[var(--muted)]">
+        <div className="min-w-0 truncate text-xs font-medium leading-[1.4] text-[var(--text-secondary)]">
           {label}
         </div>
-        <div className={`grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br ${accent} text-white shadow-lg shadow-black/20`}>
-          {icon}
-        </div>
+        <span className="text-[var(--text-muted)]">{icon}</span>
       </div>
-      <div className="mt-4 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
-      <div className={`mt-2 text-xs leading-5 tabular-nums ${deltaClass(delta, deltaPending)}`}>
-        {deltaLabel(delta, deltaPending)}
+      <div className="mt-3">{value}</div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <DeltaPill delta={delta} pending={deltaPending} lowerIsBetter={lowerIsBetter} />
+        <span className="hidden text-[11px] text-[var(--text-muted)] min-[420px]:inline">
+          vs προηγ. περίοδο
+        </span>
       </div>
     </div>
   )
@@ -221,25 +289,25 @@ function ChartCard({
   rangeLabel: string
 }) {
   return (
-    <div className="app-card p-4">
+    <div className="app-card p-4 md:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-sm font-medium">{title}</div>
-          <div className="mt-1 text-xs text-[var(--muted2)]">{subtitle}</div>
+          <div className="text-base font-semibold leading-[1.3]">{title}</div>
+          <div className="mt-1 text-xs text-[var(--text-muted)]">{subtitle}</div>
         </div>
-        <div className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-[var(--muted2)] tabular-nums ring-1 ring-white/10">
-          {isLoading ? 'Loading' : empty ? 'No data' : rangeLabel}
+        <div className="text-xs tabular-nums text-[var(--text-muted)]">
+          {isLoading ? '…' : empty ? 'Χωρίς δεδομένα' : rangeLabel}
         </div>
       </div>
       <div className="mt-4 h-64">
         {isLoading ? (
-          <div className="h-full w-full animate-pulse rounded-xl bg-white/5" />
+          <div className="h-full w-full animate-pulse rounded-xl bg-[var(--bg-subtle)]" />
         ) : empty ? (
-          <div className="grid h-full place-items-center rounded-xl bg-white/5 p-6 text-center text-sm text-[var(--muted)]">
+          <div className="grid h-full place-items-center rounded-xl bg-[var(--bg-subtle)] p-6 text-center text-sm text-[var(--text-secondary)]">
             <div>
-              <ChartBar weight="regular" size={28} className="mx-auto text-[var(--muted2)]" aria-hidden />
-              <div className="mt-2 font-medium text-[var(--fg)]">No entries yet</div>
-              <div className="mt-1">Add a shift or import a CSV to unlock this chart.</div>
+              <ChartBar weight="regular" size={28} className="mx-auto text-[var(--text-muted)]" aria-hidden />
+              <div className="mt-2 font-medium text-[var(--text-primary)]">Δεν υπάρχουν εγγραφές</div>
+              <div className="mt-1">Πρόσθεσε βάρδια ή κάνε εισαγωγή για να ανοίξει το γράφημα.</div>
             </div>
           </div>
         ) : (
@@ -251,6 +319,7 @@ function ChartCard({
 }
 
 export function DashboardPage() {
+  const { setChrome } = usePageChrome()
   const [period, setPeriod] = useState<DashboardPeriod>('month')
   const [customRange, setCustomRange] = useState<CustomDateRange>(getDefaultCustomRange)
   const [committedPeriod, setCommittedPeriod] = useState<CommittedPeriod>(() => {
@@ -350,96 +419,45 @@ export function DashboardPage() {
     return percentDelta(current, previous)
   }
 
+  const periodControls = (
+    <PeriodControls
+      period={period}
+      customRange={customRange}
+      customError={customError}
+      onPeriod={setPeriod}
+      onRange={setCustomRange}
+    />
+  )
+
+  useEffect(() => {
+    setChrome({
+      extra: periodControls,
+      actions: (
+        <Link
+          to="/work-log"
+          state={{ create: true }}
+          className="btn-primary inline-flex h-7 items-center gap-1.5 px-3 text-sm font-medium leading-none"
+        >
+          <Plus weight="regular" size={16} aria-hidden />
+          Νέα Βάρδια
+        </Link>
+      ),
+    })
+    return () => setChrome({})
+  }, [period, customRange, customError, setChrome])
+
   return (
-    <section className="space-y-6">
-      <header className="app-card overflow-hidden p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
-            <div role="group" aria-label="Περίοδος" className="flex flex-wrap gap-2">
-              {PERIODS.map((item) => {
-                const selected = period === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setPeriod(item.id)}
-                    className={
-                      selected
-                        ? 'btn-primary px-3 py-2 text-sm font-medium'
-                        : 'btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]'
-                    }
-                  >
-                    {item.label}
-                  </button>
-                )
-              })}
-            </div>
-            {period === 'custom' ? (
-              <div className="mt-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                    Από
-                    <input
-                      type="date"
-                      value={customRange.from}
-                      onChange={(event) =>
-                        setCustomRange((current) => ({ ...current, from: event.target.value }))
-                      }
-                      className="rounded-md bg-transparent px-2 py-1 text-sm tabular-nums ring-1 ring-[var(--border)]"
-                    />
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                    Έως
-                    <input
-                      type="date"
-                      value={customRange.to}
-                      onChange={(event) =>
-                        setCustomRange((current) => ({ ...current, to: event.target.value }))
-                      }
-                      className="rounded-md bg-transparent px-2 py-1 text-sm tabular-nums ring-1 ring-[var(--border)]"
-                    />
-                  </label>
-                </div>
-                {customError ? (
-                  <p className="mt-2 text-xs text-[var(--danger)]">{customError}</p>
-                ) : null}
-              </div>
-            ) : null}
-            <div className="mt-4 text-xs font-medium tracking-[0.04em] text-[var(--brand)] tabular-nums">
-              {committedPeriod.label}
-            </div>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Dashboard</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">
-              See what you earned, how efficiently you drove, and where your best delivery days came from.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link to="/work-log" className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium">
-              <Plus weight="regular" size={16} aria-hidden />
-              Add entry
-            </Link>
-            <Link to="/import" className="btn-secondary px-4 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]">
-              Import CSV
-            </Link>
-          </div>
-        </div>
-        <div className="mt-5 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
-          <div className="text-sm text-[var(--muted)]">
-            {isLoading
-              ? 'Loading your delivery performance…'
-              : isEmpty
-                ? 'Start by adding your first shift or importing a CSV.'
-                : (
-                    <>
-                      You made <Numeric>{money(analytics.totalComp)}</Numeric> net from{' '}
-                      <Numeric>{num(analytics.totalOrders)}</Numeric> orders.{' '}
-                      <Numeric>{committedPeriod.label}</Numeric>.
-                    </>
-                  )}
-          </div>
-        </div>
-      </header>
+    <section className="space-y-4">
+      <div className="lg:hidden">
+        <PeriodControls
+          period={period}
+          customRange={customRange}
+          customError={customError}
+          onPeriod={setPeriod}
+          onRange={setCustomRange}
+        />
+      </div>
+      <p className="text-xs tabular-nums text-[var(--text-muted)]">{committedPeriod.label}</p>
 
       {bootstrapError ? (
         <QueryErrorBanner title="Could not load data" message={bootstrapError} />
@@ -451,41 +469,38 @@ export function DashboardPage() {
         />
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
         <KpiCard
-          icon={<CurrencyEur weight="regular" size={18} aria-hidden />}
-          label="Καθαρά έσοδα"
-          value={isLoading ? '—' : money(analytics.totalComp)}
+          icon={<CurrencyEur weight="regular" size={16} aria-hidden />}
+          label="Καθαρά Έσοδα"
+          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.totalComp} currency />}
           delta={delta(analytics.totalComp, previousAnalytics.totalComp)}
           deltaPending={deltaPending}
         />
         <KpiCard
-          icon={<Timer weight="regular" size={18} aria-hidden />}
-          label="Καθαρή ωριαία"
-          value={isLoading ? '—' : `${money(analytics.avgHourly)}/h`}
+          icon={<Timer weight="regular" size={16} aria-hidden />}
+          label="Καθαρό Ωρομίσθιο"
+          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.avgHourly} currency suffix="/h" />}
           delta={delta(analytics.avgHourly, previousAnalytics.avgHourly)}
           deltaPending={deltaPending}
-          accent="from-sky-400 to-cyan-400"
         />
         <KpiCard
-          icon={<Package weight="regular" size={18} aria-hidden />}
-          label="Παραγγελίες / ώρα"
-          value={isLoading ? '—' : num(analytics.ordersPerHour)}
+          icon={<Package weight="regular" size={16} aria-hidden />}
+          label="Παραγγελίες / Ώρα"
+          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.ordersPerHour} />}
           delta={delta(analytics.ordersPerHour, previousAnalytics.ordersPerHour)}
           deltaPending={deltaPending}
-          accent="from-amber-300 to-orange-400"
         />
         <KpiCard
-          icon={<HandCoins weight="regular" size={18} aria-hidden />}
-          label="Μέσο tip / παραγγελία"
-          value={isLoading ? '—' : money(analytics.avgTipPerOrder)}
+          icon={<HandCoins weight="regular" size={16} aria-hidden />}
+          label="Μέσο Tip / Παρ."
+          value={isLoading ? <HeroPlaceholder /> : <HeroNumber amount={analytics.avgTipPerOrder} currency />}
           delta={delta(analytics.avgTipPerOrder, previousAnalytics.avgTipPerOrder)}
           deltaPending={deltaPending}
-          accent="from-emerald-400 to-teal-400"
         />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 md:gap-4 lg:grid-cols-2">
         <ChartCard
           title="Έσοδα και καύσιμα"
           subtitle="Μεροκάματο και tips απέναντι στο κόστος καυσίμου."
@@ -495,7 +510,7 @@ export function DashboardPage() {
         >
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={flowSeries}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <CartesianGrid stroke={GRID_STROKE} vertical={false} />
               <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
               <YAxis tick={AXIS_TICK} />
               <Tooltip
@@ -507,16 +522,16 @@ export function DashboardPage() {
                 type="monotone"
                 dataKey="revenue"
                 name="Έσοδα"
-                stroke="#c084fc"
-                fill="rgba(192,132,252,0.18)"
+                stroke="var(--text-primary)"
+                fill="color-mix(in oklab, var(--text-primary) 16%, transparent)"
                 dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
               <Area
                 type="monotone"
                 dataKey="fuel"
                 name="Καύσιμα"
-                stroke="#fbbf24"
-                fill="rgba(251,191,36,0.14)"
+                stroke="var(--warning)"
+                fill="var(--warning-bg)"
                 dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
             </AreaChart>
@@ -532,14 +547,14 @@ export function DashboardPage() {
         >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={weekday}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <CartesianGrid stroke={GRID_STROKE} vertical={false} />
               <XAxis dataKey="day" tick={AXIS_TICK} />
               <YAxis tick={AXIS_TICK} />
               <Tooltip
                 contentStyle={TOOLTIP_STYLE}
                 formatter={(value) => [`${money(asNumber(value))}/h`, 'Καθαρή ωριαία']}
               />
-              <Bar dataKey="hourly" name="Καθαρή ωριαία" fill="rgba(192,132,252,0.5)" stroke="#c084fc" />
+              <Bar dataKey="hourly" name="Καθαρή ωριαία" fill="var(--text-primary)" />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
@@ -553,8 +568,8 @@ export function DashboardPage() {
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="label" minTickGap={16} interval="preserveStartEnd" tick={AXIS_TICK} />
+              <CartesianGrid stroke={GRID_STROKE} vertical={false} />
+              <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
               <YAxis yAxisId="hourly" tick={AXIS_TICK} />
               <YAxis yAxisId="orders" orientation="right" tick={AXIS_TICK} />
               <Tooltip
@@ -570,7 +585,7 @@ export function DashboardPage() {
                 type="monotone"
                 dataKey="hourly"
                 name="€/h"
-                stroke="#c084fc"
+                stroke="var(--text-primary)"
                 dot={months.length === 1 ? { r: 4 } : false}
               />
               <Line
@@ -578,7 +593,7 @@ export function DashboardPage() {
                 type="monotone"
                 dataKey="ordersPerHour"
                 name="Παραγγελίες/ώρα"
-                stroke="#60a5fa"
+                stroke="var(--text-secondary)"
                 dot={months.length === 1 ? { r: 4 } : false}
               />
             </LineChart>
@@ -594,7 +609,7 @@ export function DashboardPage() {
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={flowSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <CartesianGrid stroke={GRID_STROKE} vertical={false} />
               <XAxis dataKey="label" minTickGap={24} interval="preserveStartEnd" tick={AXIS_TICK} />
               <YAxis yAxisId="liters" tick={AXIS_TICK} />
               <YAxis yAxisId="euros" orientation="right" tick={AXIS_TICK} />
@@ -611,7 +626,7 @@ export function DashboardPage() {
                 type="monotone"
                 dataKey="litersPer100"
                 name="L/100km"
-                stroke="#c084fc"
+                stroke="var(--text-primary)"
                 dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
               <Line
@@ -619,7 +634,7 @@ export function DashboardPage() {
                 type="monotone"
                 dataKey="eurPer100"
                 name="€/100km"
-                stroke="#34d399"
+                stroke="var(--warning)"
                 dot={flowSeries.length === 1 ? { r: 4 } : false}
               />
             </LineChart>
@@ -628,4 +643,118 @@ export function DashboardPage() {
       </div>
     </section>
   )
+}
+
+function PeriodControls({
+  period,
+  customRange,
+  customError,
+  onPeriod,
+  onRange,
+}: {
+  period: DashboardPeriod
+  customRange: CustomDateRange
+  customError: string | null
+  onPeriod: (period: DashboardPeriod) => void
+  onRange: (range: CustomDateRange) => void
+}) {
+  const [pinned, setPinned] = useState(false)
+  const [hovering, setHovering] = useState(false)
+  const [suppressHover, setSuppressHover] = useState(false)
+  const open = pinned || (hovering && !suppressHover)
+
+  return (
+    <div
+      className="inline-flex max-w-full items-center gap-2"
+      onMouseEnter={() => {
+        setHovering(true)
+        setSuppressHover(false)
+      }}
+      onMouseLeave={() => {
+        setHovering(false)
+        setSuppressHover(false)
+      }}
+    >
+      <div
+        role="group"
+        aria-label="Περίοδος"
+        className="inline-flex min-w-0 items-center rounded-full bg-[var(--bg-subtle)] p-1"
+      >
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            setPinned((current) => {
+              if (current) {
+                setSuppressHover(true)
+                return false
+              }
+              return true
+            })
+          }}
+          className="h-7 shrink-0 rounded-full bg-transparent px-3 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          Range
+        </button>
+        <div
+          inert={!open}
+          className={cn(
+            'min-w-0 overflow-hidden transition-[max-width] duration-200 ease-out motion-reduce:transition-none',
+            open ? 'max-w-[80rem]' : 'max-w-0',
+          )}
+        >
+          <div className="flex items-center gap-1 pl-1">
+            {PERIODS.map((item) => {
+              const selected = period === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onPeriod(item.id)}
+                  className={cn(
+                    'h-7 shrink-0 rounded-full px-3 text-sm whitespace-nowrap',
+                    selected
+                      ? 'bg-[var(--bg-surface)] font-medium text-[var(--text-primary)] shadow-[var(--shadow)]'
+                      : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                  )}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+      {open && period === 'custom' ? (
+        <>
+          <label className="flex h-7 shrink-0 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            Από
+            <input
+              type="date"
+              value={customRange.from}
+              aria-invalid={customError != null}
+              onChange={(event) => onRange({ ...customRange, from: event.target.value })}
+              className="h-7 rounded-full bg-[var(--bg-surface)] px-3 text-sm tabular-nums text-[var(--text-primary)] shadow-[var(--shadow)]"
+            />
+          </label>
+          <label className="flex h-7 shrink-0 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+            Έως
+            <input
+              type="date"
+              value={customRange.to}
+              aria-invalid={customError != null}
+              onChange={(event) => onRange({ ...customRange, to: event.target.value })}
+              className="h-7 rounded-full bg-[var(--bg-surface)] px-3 text-sm tabular-nums text-[var(--text-primary)] shadow-[var(--shadow)]"
+            />
+          </label>
+          {customError ? <p className="shrink-0 text-xs text-[var(--negative)]">{customError}</p> : null}
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+function HeroPlaceholder() {
+  return <div className="h-9 w-28 animate-pulse rounded-lg bg-[var(--bg-subtle)]" />
 }

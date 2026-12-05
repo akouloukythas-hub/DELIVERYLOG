@@ -41,7 +41,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-full items-center justify-between gap-2 rounded-xl bg-black/10 px-3 py-2 text-left text-sm text-[var(--fg)] ring-1 ring-[var(--border)] transition-colors outline-none focus-visible:ring-[var(--brand)] disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-[var(--muted2)] *:data-[slot=select-value]:line-clamp-1",
+        "flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-left text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-default)] transition-colors outline-none focus-visible:ring-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-[var(--text-muted)] *:data-[slot=select-value]:line-clamp-1",
         className
       )}
       {...props}
@@ -66,7 +66,7 @@ function SelectContent({
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(
-          "relative z-50 max-h-80 min-w-36 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow)] ring-1 ring-[var(--border)] data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "relative z-50 max-h-80 min-w-36 origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow)] data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           position === "popper" &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className
@@ -113,7 +113,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default items-center rounded-lg py-1.5 pr-8 pl-2.5 text-sm outline-none select-none focus:bg-white/10 focus:text-[var(--fg)] data-disabled:pointer-events-none data-disabled:opacity-50",
+        "relative flex w-full cursor-default items-center rounded-[calc(var(--radius-xl)-4px)] py-1.5 pr-8 pl-2.5 text-sm outline-none select-none focus:bg-[var(--bg-subtle)] focus:text-[var(--text-primary)] data-disabled:pointer-events-none data-disabled:opacity-50",
         className
       )}
       {...props}

@@ -622,10 +622,10 @@ export function ImportPage() {
           (step, index) => (
             <div
               key={step}
-              className={`rounded-2xl p-3 text-sm ring-1 ${
+              className={`rounded-2xl p-3 text-sm shadow-[var(--shadow)] ${
                 index === 0 || rows
-                  ? 'bg-white/8 text-[var(--fg)] ring-white/15'
-                  : 'bg-white/[0.03] text-[var(--muted2)] ring-white/10'
+                  ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
               }`}
             >
               {step}
@@ -634,7 +634,7 @@ export function ImportPage() {
         )}
       </div>
 
-      <div className="app-card p-5">
+      <div className="app-card corner-shell p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="text-sm font-medium">1) Upload CSV or Excel</div>
@@ -646,12 +646,12 @@ export function ImportPage() {
           <a
             href="data:text/csv;charset=utf-8,date,platform,daily_wage,tips,hours,km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost%0A2026-05-08,Wolt,45,8,6,82,18,4.6,1.85,0,5"
             download="worktrack-template.csv"
-            className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]"
+            className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             Download template
           </a>
         </div>
-        <label className="mt-5 grid cursor-pointer place-items-center rounded-2xl border border-dashed border-white/15 bg-white/[0.03] p-8 text-center transition hover:border-[var(--brand)] hover:bg-white/[0.05]">
+        <label className="mt-5 grid cursor-pointer place-items-center rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-subtle)] p-8 text-center transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)]">
           <input
             ref={fileInputRef}
             type="file"
@@ -708,7 +708,7 @@ export function ImportPage() {
                 type="button"
                 onClick={() => void runAiMap({ force: true })}
                 disabled={isAiMapping || isParsing || isImporting}
-                className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+                className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-60"
               >
                 {isAiMapping ? 'Mapping with AI…' : 'Map with AI'}
               </button>
@@ -778,7 +778,7 @@ export function ImportPage() {
             </div>
           </div>
 
-          <div className="mt-5 overflow-hidden rounded-2xl bg-white/[0.03] ring-1 ring-white/10">
+          <div className="mt-5 overflow-hidden rounded-2xl bg-[var(--bg-subtle)] shadow-[var(--shadow)]">
             <div className="border-b border-[var(--border)] px-4 py-3 text-sm font-medium">
               Preview (first 5 rows)
             </div>
@@ -822,7 +822,7 @@ export function ImportPage() {
             <div className="flex gap-2">
               <Link
                 to="/work-log"
-                className="btn-secondary px-4 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)]"
+                className="btn-secondary px-4 py-2 text-sm text-[var(--muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
                 View log
               </Link>
@@ -870,7 +870,7 @@ export function ImportPage() {
             {importPlan?.updatedRows.map((row) => (
               <div
                 key={shiftKey(row.entry.date, row.entry.platform)}
-                className="rounded-xl bg-white/[0.03] p-3 text-sm ring-1 ring-white/10"
+                className="rounded-xl bg-[var(--bg-subtle)] p-3 text-sm shadow-[var(--shadow)]"
               >
                 <div className="font-medium tabular-nums">
                   {row.entry.date}
@@ -892,7 +892,7 @@ export function ImportPage() {
               type="button"
               onClick={() => setImportPlan(null)}
               disabled={isImporting}
-              className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+              className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-60"
             >
               Cancel
             </button>
@@ -900,7 +900,7 @@ export function ImportPage() {
               type="button"
               onClick={() => void confirmImport('new-only')}
               disabled={isImporting || !importPlan || importPlan.newRows.length === 0}
-              className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] tabular-nums hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+              className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] tabular-nums hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-60"
             >
               Import only new ({importPlan?.newRows.length ?? 0})
             </button>

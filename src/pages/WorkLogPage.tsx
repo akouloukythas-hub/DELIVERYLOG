@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
-import { Notebook, Plus } from '@phosphor-icons/react'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { CalendarBlank, Funnel, Notebook, Plus } from '@phosphor-icons/react'
 import {
   endOfMonth,
   format,
@@ -9,7 +10,11 @@ import {
   startOfISOWeek,
   startOfMonth,
 } from 'date-fns'
+import { el } from 'date-fns/locale'
+import { Popover } from 'radix-ui'
 import { toast } from 'sonner'
+import { MonthWheel } from '../components/MonthWheel'
+import { ShiftEntryForm, type EntryDraft } from '../components/ShiftEntryForm'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import {
   Dialog,
@@ -45,21 +50,6 @@ function expenses(e: WorkEntryRow) {
 }
 
 type EntryPayload = Omit<WorkEntryRow, 'id' | 'created_at' | 'updated_at'>
-
-type EntryDraft = {
-  date: string
-  platform: string
-  daily_wage: string
-  tips: string
-  hours: string
-  km: string
-  orders: string
-  fuel_liters: string
-  fuel_price_per_liter: string
-  fuel_cost: string
-  service_cost: string
-  fixed_cost: string
-}
 
 const numericDraftFields: { key: keyof EntryDraft; label: string }[] = [
   { key: 'daily_wage', label: 'Daily wage' },
@@ -129,13 +119,20 @@ function parseNonNegative(raw: string, label: string): number {
 }
 
 export function WorkLogPage() {
-  const [month, setMonth] = useState<string>('')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const createRequested = Boolean(
+    (location.state as { create?: boolean } | null)?.create,
+  )
+  const [filterDate, setFilterDate] = useState(() => format(new Date(), 'yyyy-MM-dd'))
+  const [monthOpen, setMonthOpen] = useState(false)
   const [platform, setPlatform] = useState<string>('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editing, setEditing] = useState<WorkEntryRow | null>(null)
   const [draft, setDraft] = useState<EntryDraft>(createEmptyDraft)
   const [entryPendingDelete, setEntryPendingDelete] = useState<WorkEntryRow | null>(null)
   const [isHoliday, setIsHoliday] = useState(false)
+  const [dayKind, setDayKind] = useState<'normal' | 'holiday' | 'off'>('normal')
   const [wageTouched, setWageTouched] = useState(false)
   const [isDefaultsOpen, setIsDefaultsOpen] = useState(false)
   const [defaultsDraft, setDefaultsDraft] = useState({
@@ -145,9 +142,12 @@ export function WorkLogPage() {
     default_platform: '',
   })
 
-  const monthDate = month ? parseISO(`${month}-01`) : undefined
-  const startDate = monthDate ? format(startOfMonth(monthDate), 'yyyy-MM-dd') : undefined
-  const endDate = monthDate ? format(endOfMonth(monthDate), 'yyyy-MM-dd') : undefined
+  const month = filterDate.slice(0, 7)
+  const currentMonth = format(new Date(), 'yyyy-MM')
+  const activeFilterCount = (month === currentMonth ? 0 : 1) + (platform.trim() ? 1 : 0)
+  const monthDate = parseISO(`${month}-01`)
+  const startDate = format(startOfMonth(monthDate), 'yyyy-MM-dd')
+  const endDate = format(endOfMonth(monthDate), 'yyyy-MM-dd')
 
   const { workspaceId, listQuery, createMutation, updateMutation, deleteMutation } =
     useWorkEntries({
@@ -205,6 +205,7 @@ export function WorkLogPage() {
   function openCreate() {
     setEditing(null)
     setIsHoliday(false)
+    setDayKind('normal')
     setWageTouched(false)
     setDraft({
       ...createEmptyDraft(),
@@ -212,6 +213,12 @@ export function WorkLogPage() {
     })
     setIsModalOpen(true)
   }
+
+  useEffect(() => {
+    if (!createRequested || settingsQuery.isLoading) return
+    openCreate()
+    navigate('/work-log', { replace: true, state: null })
+  }, [createRequested, settingsQuery.isLoading])
 
   function openDefaults() {
     setDefaultsDraft({
@@ -250,6 +257,7 @@ export function WorkLogPage() {
   function openEdit(e: WorkEntryRow) {
     setEditing(e)
     setIsHoliday(false)
+    setDayKind('normal')
     setWageTouched(true)
     setDraft({
       date: e.date,
@@ -302,12 +310,35 @@ export function WorkLogPage() {
     })
   }
 
-  function toggleHoliday(checked: boolean) {
-    setIsHoliday(checked)
-    if (wageTouched || editing) return
+  function onShiftMode(mode: 'shift' | 'off') {
+    if (mode === 'off') {
+      selectDayKind('off')
+      return
+    }
+    if (dayKind === 'off') selectDayKind('normal')
+  }
+
+  function selectDayKind(kind: 'normal' | 'holiday' | 'off') {
+    if (kind === 'off') {
+      setDayKind('off')
+      applyRepo()
+      return
+    }
+    const leavingOff = dayKind === 'off'
+    setDayKind(kind)
+    setIsHoliday(kind === 'holiday')
+    if (leavingOff) setWageTouched(false)
     setDraft((current) => {
-      const wage = wageFromHours(current.hours, checked, settings)
-      return wage == null ? current : { ...current, daily_wage: wage }
+      const base = leavingOff
+        ? {
+            ...createEmptyDraft(),
+            date: current.date,
+            platform: current.platform || settings?.default_platform || '',
+          }
+        : current
+      if ((wageTouched && !leavingOff) || editing) return base
+      const wage = wageFromHours(base.hours, kind === 'holiday', settings)
+      return wage == null ? base : { ...base, daily_wage: wage }
     })
   }
 
@@ -373,7 +404,7 @@ export function WorkLogPage() {
 
   return (
     <section className="space-y-6">
-      <header className="app-card flex flex-wrap items-end justify-between gap-4 p-5">
+      <header className="app-card corner-shell flex flex-col gap-4 p-5">
         <div>
           <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">Daily diary</div>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">Work Log</h1>
@@ -381,43 +412,93 @@ export function WorkLogPage() {
             Review shifts by week, filter fast, and keep every expense under control.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="rounded-xl bg-white/5 p-2 ring-1 ring-white/10">
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-[var(--muted)]">Month</label>
-              <input
-                type="month"
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-                className="rounded-md bg-transparent px-2 py-1 text-sm tabular-nums ring-1 ring-[var(--border)]"
-              />
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Popover.Root>
+            <Popover.Trigger className="btn-secondary inline-flex items-center gap-2 px-4 py-2 text-sm">
+              <Funnel weight="regular" size={16} aria-hidden />
+              Φίλτρο
+              {activeFilterCount > 0 ? (
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[var(--accent-primary)] px-1 text-[11px] font-medium text-[var(--accent-primary-fg)] tabular-nums">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                align="start"
+                sideOffset={8}
+                className="z-50 w-[min(24rem,calc(100vw-2rem))] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow)] outline-none"
+                style={{ borderRadius: 16, padding: 8 }}
+              >
+                <div className="grid gap-3">
+                  <div className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                    Μήνας
+                    <button
+                      type="button"
+                      aria-expanded={monthOpen}
+                      onClick={() => setMonthOpen((open) => !open)}
+                      className="flex min-h-11 cursor-pointer items-center justify-between gap-2 bg-[var(--bg-subtle)] px-3 py-2 text-left text-sm font-normal text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
+                      style={{ borderRadius: 8 }}
+                    >
+                      <span className="capitalize tabular-nums">
+                        {format(monthDate, 'LLLL yyyy', { locale: el })}
+                      </span>
+                      <CalendarBlank weight="regular" size={18} aria-hidden />
+                    </button>
+                    {monthOpen ? (
+                      <MonthWheel
+                        value={month}
+                        onChange={(next) => setFilterDate(`${next}-01`)}
+                        onPick={(next) => {
+                          setFilterDate(`${next}-01`)
+                          setMonthOpen(false)
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                  <label className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                    Πλατφόρμα
+                    <input
+                      value={platform}
+                      onChange={(e) => setPlatform(e.target.value)}
+                      placeholder="Wolt, efood…"
+                      className="min-h-11 cursor-pointer bg-[var(--bg-subtle)] px-3 py-2 text-sm font-normal text-[var(--text-primary)] outline-none ring-1 ring-[var(--border-default)] placeholder:text-[var(--text-muted)]"
+                      style={{ borderRadius: 8 }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterDate(format(new Date(), 'yyyy-MM-dd'))
+                      setPlatform('')
+                      setMonthOpen(false)
+                    }}
+                    disabled={activeFilterCount === 0}
+                    className="cursor-pointer px-3 py-2 text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:pointer-events-none disabled:opacity-40"
+                    style={{ borderRadius: 8 }}
+                  >
+                    Καθαρισμός
+                  </button>
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openDefaults}
+              className="btn-secondary px-4 py-2 text-sm hover:bg-[var(--bg-subtle)]"
+            >
+              Defaults
+            </button>
+            <button
+              onClick={openCreate}
+              className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium"
+            >
+              <Plus weight="regular" size={16} aria-hidden />
+              Add entry
+            </button>
           </div>
-          <div className="rounded-xl bg-white/5 p-2 ring-1 ring-white/10">
-            <div className="flex items-center gap-2">
-              <label className="text-xs text-[var(--muted)]">Platform</label>
-              <input
-                value={platform}
-                onChange={(e) => setPlatform(e.target.value)}
-                placeholder="Uber / Wolt…"
-                className="w-36 rounded-md bg-transparent px-2 py-1 text-sm ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)]"
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={openDefaults}
-            className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
-          >
-            Defaults
-          </button>
-          <button
-            onClick={openCreate}
-            className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium"
-          >
-            <Plus weight="regular" size={16} aria-hidden />
-            Add entry
-          </button>
         </div>
       </header>
 
@@ -433,8 +514,8 @@ export function WorkLogPage() {
 
       {listQuery.isLoading ? (
         <div className="app-card p-4">
-          <div className="h-4 w-40 rounded bg-white/5" />
-          <div className="mt-3 h-40 rounded-lg bg-white/5" />
+          <div className="h-4 w-40 rounded bg-[var(--bg-subtle)]" />
+          <div className="mt-3 h-40 rounded-lg bg-[var(--bg-subtle)]" />
         </div>
       ) : bootstrapError || workspaceNotReady ? null : buckets.length === 0 ? (
         <div className="app-card p-8 text-center">
@@ -462,10 +543,10 @@ export function WorkLogPage() {
                 key={b.weekKey}
                 className="app-card overflow-hidden"
               >
-                <div className="sticky top-0 z-10 border-b border-[var(--border)] bg-zinc-900/95 px-4 py-3 backdrop-blur">
+                <div className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-3 text-[var(--text-primary)] md:px-5">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
                     <div className="text-sm font-medium tabular-nums">{b.weekKey}</div>
-                    <div className="text-xs text-[var(--muted)] tabular-nums">
+                    <div className="text-xs text-[var(--text-secondary)] tabular-nums">
                       Totals: {num(totals.hours)}h • {money(totals.wage)} • Tips{' '}
                       {money(totals.tips)} • Expenses {money(totals.expenses)}
                     </div>
@@ -474,7 +555,12 @@ export function WorkLogPage() {
 
                 <div className="grid gap-3 p-3 md:hidden">
                   {b.items.map((e) => (
-                    <div key={e.id} className="rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+                    <div
+                      key={e.id}
+                      onDoubleClick={() => openEdit(e)}
+                      className="cursor-pointer bg-[var(--bg-subtle)] p-4 shadow-[var(--shadow)]"
+                      style={{ borderRadius: 28 }}
+                    >
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="font-medium tabular-nums">{format(parseISO(e.date), 'yyyy-MM-dd')}</div>
@@ -486,20 +572,26 @@ export function WorkLogPage() {
                         </div>
                       </div>
                       <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
-                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.hours ?? 0)}</div><div className="text-[var(--muted2)]">hours</div></div>
-                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.orders ?? 0)}</div><div className="text-[var(--muted2)]">orders</div></div>
-                        <div className="rounded-xl bg-white/5 p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.km ?? 0)}</div><div className="text-[var(--muted2)]">km</div></div>
+                        <div className="rounded-xl bg-[var(--bg-subtle)] p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.hours ?? 0)}</div><div className="text-[var(--muted2)]">hours</div></div>
+                        <div className="rounded-xl bg-[var(--bg-subtle)] p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.orders ?? 0)}</div><div className="text-[var(--muted2)]">orders</div></div>
+                        <div className="rounded-xl bg-[var(--bg-subtle)] p-2"><div className="text-[var(--fg)] tabular-nums">{num(e.km ?? 0)}</div><div className="text-[var(--muted2)]">km</div></div>
                       </div>
                       <div className="mt-4 flex justify-end gap-2">
-                        <button onClick={() => openEdit(e)} className="btn-secondary px-3 py-1.5 text-xs hover:bg-white/10">Edit</button>
-                        <button onClick={() => remove(e)} className="rounded-xl bg-red-500/10 px-3 py-1.5 text-xs text-red-200 ring-1 ring-red-500/20 hover:bg-red-500/20">Delete</button>
+                        <button onClick={() => openEdit(e)} className="btn-secondary px-3 py-1.5 text-xs hover:bg-[var(--bg-subtle)]">Edit</button>
+                        <button
+                          onClick={() => remove(e)}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                          className="rounded-[12px] bg-red-500/10 px-3 py-1.5 text-xs text-red-200 ring-1 ring-red-500/20 hover:bg-red-500/20"
+                        >
+                          Delete
+                        </button>
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="hidden overflow-auto md:block">
-                  <table className="w-full min-w-[980px] text-left text-sm tabular-nums">
+                <div className="hidden overflow-auto px-4 md:block md:px-5">
+                  <table className="w-full min-w-[980px] border-collapse text-left text-sm tabular-nums">
                     <thead className="bg-[var(--card)]">
                       <tr className="text-xs text-[var(--muted)]">
                         {[
@@ -515,7 +607,7 @@ export function WorkLogPage() {
                         ].map((h) => (
                           <th
                             key={h}
-                            className="border-b border-[var(--border)] px-4 py-2 font-medium"
+                            className="border-b border-[var(--border)] px-4 py-2 font-medium first:pl-0 last:pr-0"
                           >
                             {h}
                           </th>
@@ -524,41 +616,46 @@ export function WorkLogPage() {
                     </thead>
                     <tbody>
                       {b.items.map((e) => (
-                        <tr key={e.id} className="hover:bg-white/3">
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                        <tr
+                          key={e.id}
+                          onDoubleClick={() => openEdit(e)}
+                          className="cursor-pointer hover:bg-[var(--bg-subtle)] last:[&>td]:border-b-0"
+                        >
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {format(parseISO(e.date), 'yyyy-MM-dd')}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {e.platform ?? '—'}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {money(e.daily_wage ?? 0)}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {money(e.tips ?? 0)}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {num(e.hours ?? 0)}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {num(e.km ?? 0)}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {num(e.orders ?? 0)}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             {money(expenses(e))}
                           </td>
-                          <td className="border-b border-[var(--border)] px-4 py-2">
+                          <td className="border-b border-[var(--border)] px-4 py-2 first:pl-0 last:pr-0">
                             <div className="flex justify-end gap-2">
                               <button
                                 onClick={() => openEdit(e)}
-                                className="rounded-md bg-white/5 px-2 py-1 text-xs ring-1 ring-[var(--border)] hover:bg-white/10"
+                                className="rounded-md bg-[var(--bg-subtle)] px-2 py-1 text-xs shadow-[var(--shadow)] hover:bg-[var(--bg-subtle)]"
                               >
                                 Edit
                               </button>
                               <button
                                 onClick={() => remove(e)}
+                                onDoubleClick={(event) => event.stopPropagation()}
                                 className="rounded-md bg-red-500/10 px-2 py-1 text-xs text-red-200 ring-1 ring-red-500/20 hover:bg-red-500/20"
                               >
                                 Delete
@@ -596,14 +693,14 @@ export function WorkLogPage() {
           <div className="flex justify-end gap-2">
             <button
               onClick={() => setEntryPendingDelete(null)}
-              className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
+              className="btn-secondary px-4 py-2 text-sm hover:bg-[var(--bg-subtle)]"
             >
               Cancel
             </button>
             <button
               onClick={confirmDelete}
               disabled={deleteMutation.isPending || !entryPendingDelete}
-              className="rounded-xl bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-400 disabled:opacity-60"
+              className="rounded-[12px] bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-400 disabled:opacity-60"
             >
               Delete
             </button>
@@ -612,101 +709,38 @@ export function WorkLogPage() {
       </Dialog>
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
+        <DialogContent
+          className="flex max-h-[min(100dvh-1rem,880px)] flex-col gap-0 overflow-hidden bg-[var(--bg-canvas)] p-0 shadow-[var(--shadow)] max-md:[&_[data-slot=dialog-close]]:hidden sm:max-w-md md:grid md:max-w-2xl md:gap-4 md:bg-[var(--card)] md:p-5"
+        >
+          <DialogHeader className="max-md:hidden">
             <DialogTitle>{editing ? 'Edit entry' : 'New entry'}</DialogTitle>
             <DialogDescription>
               {editing ? 'Update this shift.' : 'Log hours, earnings, and vehicle costs.'}
             </DialogDescription>
           </DialogHeader>
-
-          <div className="max-h-[70vh] space-y-4 overflow-auto pr-1">
-              {!editing ? (
-                <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
-                  <input
-                    type="checkbox"
-                    checked={isHoliday}
-                    onChange={(e) => toggleHoliday(e.target.checked)}
-                  />
-                  Αργία / Holiday
-                </label>
-              ) : null}
-              {([
-                { title: 'Shift basics', fields: [['date', 'Date', 'date'], ['platform', 'Platform', 'text'], ['hours', 'Hours', 'number'], ['orders', 'Orders', 'number']] },
-                { title: 'Earnings', fields: [['daily_wage', 'Daily wage', 'number'], ['tips', 'Tips', 'number']] },
-                { title: 'Vehicle & expenses', fields: [['km', 'Km', 'number'], ['fuel_cost', 'Fuel cost (€)', 'number'], ['fuel_price_per_liter', 'Fuel €/L', 'number'], ['fuel_liters', 'Fuel liters', 'number'], ['service_cost', 'Service cost', 'number'], ['fixed_cost', 'Fixed cost', 'number']] },
-              ] as const).map((group) => (
-                <div key={group.title} className="rounded-2xl bg-white/[0.03] p-3 ring-1 ring-white/10">
-                  <div className="mb-3 text-xs font-medium uppercase tracking-[0.16em] text-[var(--muted)]">{group.title}</div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {group.fields.map(([key, label, type]) => (
-                      <label key={key} className="grid gap-1 text-xs text-[var(--muted)]">
-                        <span>{label}</span>
-                        <input
-                          type={type}
-                          value={draft[key]}
-                          min={type === 'number' ? 0 : undefined}
-                          step={
-                            type === 'number'
-                              ? key === 'orders'
-                                ? '1'
-                                : 'any'
-                              : undefined
-                          }
-                          placeholder={key === 'fuel_cost' ? 'Optional' : undefined}
-                          onChange={(e) => updateDraft(key, e.target.value)}
-                          className={`rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)] focus:bg-black/20 ${type === 'number' || type === 'date' ? 'tabular-nums' : ''}`}
-                        />
-                        {key === 'daily_wage' && !editing && !wageTouched
-                          ? (() => {
-                              const base = settingNumber(settings?.default_hourly_rate)
-                              const holiday = settingNumber(settings?.holiday_hourly_rate)
-                              const allowance = settingNumber(settings?.default_fuel_allowance)
-                              const rate = isHoliday && holiday > 0 ? holiday : base
-                              if (!(rate > 0 || allowance > 0)) return null
-                              return (
-                                <span className="text-[11px] text-[var(--muted2)] tabular-nums">
-                                  Auto · {rate.toFixed(2)} €/h + {allowance.toFixed(2)} € fuel
-                                </span>
-                              )
-                            })()
-                          : null}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={applyRepo}
-                className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10"
-              >
-                Ρεπό
-              </button>
-              <div className="flex items-center gap-2">
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg bg-white/5 px-3 py-2 text-sm ring-1 ring-[var(--border)] hover:bg-white/10"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={submitDraft}
-                disabled={
-                  createMutation.isPending ||
-                  updateMutation.isPending ||
-                  dbUserId.isLoading
-                }
-                className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
-              >
-                Save
-              </button>
-              </div>
-            </div>
-          </DialogContent>
+          <DialogTitle className="sr-only md:hidden">
+            {editing ? 'Επεξεργασία βάρδιας' : 'Νέα βάρδια'}
+          </DialogTitle>
+          <DialogDescription className="sr-only md:hidden">
+            Ημερομηνία, τύπος βάρδιας και ποσά.
+          </DialogDescription>
+          <ShiftEntryForm
+            editing={editing != null}
+            draft={draft}
+            dayKind={dayKind}
+            wageTouched={wageTouched}
+            settings={settings}
+            saving={
+              createMutation.isPending || updateMutation.isPending || dbUserId.isLoading
+            }
+            onClose={() => setIsModalOpen(false)}
+            onSave={() => void submitDraft()}
+            onShiftMode={onShiftMode}
+            onDayKind={selectDayKind}
+            onHoliday={(holiday) => selectDayKind(holiday ? 'holiday' : 'normal')}
+            onChange={updateDraft}
+          />
+        </DialogContent>
       </Dialog>
 
       <Dialog open={isDefaultsOpen} onOpenChange={setIsDefaultsOpen}>
@@ -735,7 +769,7 @@ export function WorkLogPage() {
                     onChange={(e) =>
                       setDefaultsDraft((current) => ({ ...current, [key]: e.target.value }))
                     }
-                    className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] tabular-nums ring-1 ring-[var(--border)]"
+                    className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--fg)] tabular-nums ring-1 ring-[var(--border)]"
                   />
                 </label>
               ))}
@@ -750,7 +784,7 @@ export function WorkLogPage() {
                     }))
                   }
                   placeholder="Come Up"
-                  className="rounded-xl bg-black/10 px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)]"
+                  className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--fg)] ring-1 ring-[var(--border)] placeholder:text-[var(--muted2)]"
                 />
               </label>
             </div>
@@ -758,7 +792,7 @@ export function WorkLogPage() {
               <button
                 type="button"
                 onClick={() => setIsDefaultsOpen(false)}
-                className="btn-secondary px-4 py-2 text-sm hover:bg-white/10"
+                className="btn-secondary px-4 py-2 text-sm hover:bg-[var(--bg-subtle)]"
               >
                 Cancel
               </button>
