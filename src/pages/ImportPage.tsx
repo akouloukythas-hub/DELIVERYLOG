@@ -153,6 +153,100 @@ function chunk<T>(arr: T[], size: number) {
   return out
 }
 
+function shiftKey(date: string, platform: string | null) {
+  return `${date}::${(platform ?? '').trim()}`
+}
+
+const compareFields: { key: keyof ExistingShift; label: string }[] = [
+  { key: 'daily_wage', label: 'Daily wage' },
+  { key: 'tips', label: 'Tips' },
+  { key: 'hours', label: 'Hours' },
+  { key: 'km', label: 'Km' },
+  { key: 'orders', label: 'Orders' },
+  { key: 'fuel_liters', label: 'Fuel liters' },
+  { key: 'fuel_price_per_liter', label: 'Fuel €/L' },
+  { key: 'service_cost', label: 'Service cost' },
+  { key: 'fixed_cost', label: 'Fixed cost' },
+]
+
+type ExistingShift = {
+  date: string
+  platform: string | null
+  daily_wage: number | string
+  tips: number | string
+  hours: number | string
+  km: number | string
+  orders: number | string
+  fuel_liters: number | string
+  fuel_price_per_liter: number | string
+  service_cost: number | string
+  fixed_cost: number | string
+}
+
+type FieldChange = { label: string; oldValue: number; newValue: number }
+
+type UpdatedImportRow = { entry: ImportEntry; changes: FieldChange[] }
+
+type ImportPlan = {
+  newRows: ImportEntry[]
+  updatedRows: UpdatedImportRow[]
+  unchangedCount: number
+}
+
+function sameAmount(existing: unknown, next: number) {
+  const current = Number(existing ?? 0)
+  const safe = Number.isFinite(current) ? current : 0
+  return Math.round(safe * 1000) / 1000 === Math.round(next * 1000) / 1000
+}
+
+function formatAmount(n: number) {
+  return String(Math.round(n * 1000) / 1000)
+}
+
+function dedupeImportEntries(entries: ImportEntry[]): ImportEntry[] {
+  const byKey = new Map<string, ImportEntry>()
+  for (const entry of entries) {
+    byKey.set(shiftKey(entry.date, entry.platform), entry)
+  }
+  return [...byKey.values()]
+}
+
+function classifyAgainstExisting(
+  entries: ImportEntry[],
+  existing: ExistingShift[],
+): ImportPlan {
+  const existingByKey = new Map<string, ExistingShift>()
+  for (const row of existing) {
+    existingByKey.set(shiftKey(row.date, row.platform), row)
+  }
+
+  const newRows: ImportEntry[] = []
+  const updatedRows: UpdatedImportRow[] = []
+  let unchangedCount = 0
+
+  for (const entry of entries) {
+    const previous = existingByKey.get(shiftKey(entry.date, entry.platform))
+    if (!previous) {
+      newRows.push(entry)
+      continue
+    }
+
+    const changes = compareFields.flatMap(({ key, label }) => {
+      const current = Number(previous[key] ?? 0)
+      const oldValue = Number.isFinite(current) ? current : 0
+      const parsedNext = Number(entry[key] ?? 0)
+      const newValue = Number.isFinite(parsedNext) ? parsedNext : 0
+      if (sameAmount(oldValue, newValue)) return []
+      return [{ label, oldValue, newValue }]
+    })
+
+    if (changes.length === 0) unchangedCount += 1
+    else updatedRows.push({ entry, changes })
+  }
+
+  return { newRows, updatedRows, unchangedCount }
+}
+
 export function ImportPage() {
   const supabase = useSupabase()
   const queryClient = useQueryClient()
@@ -169,6 +263,7 @@ export function ImportPage() {
   const [isParsing, setIsParsing] = useState(false)
   const [isAiMapping, setIsAiMapping] = useState(false)
   const [mapStatus, setMapStatus] = useState<MapStatus>('idle')
+  const [importPlan, setImportPlan] = useState<ImportPlan | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const detectedOrder = useMemo(() => {
@@ -270,6 +365,7 @@ export function ImportPage() {
     setHeaders([])
     setMapping({})
     setMapStatus('idle')
+    setImportPlan(null)
 
     try {
       const parsed = await parseImportFile(file)
@@ -363,26 +459,117 @@ export function ImportPage() {
         }
       })
 
-      const cleaned = mapped.filter((row): row is ImportEntry => row !== null)
-      const batches = chunk(cleaned, 100)
+      const validRows = mapped.filter((row): row is ImportEntry => row !== null)
+      const cleaned = dedupeImportEntries(validRows)
+      const mergedDuplicates = validRows.length - cleaned.length
+      if (mergedDuplicates > 0) {
+        toast.message(
+          `Merged ${mergedDuplicates} duplicate row${mergedDuplicates === 1 ? '' : 's'} in this file`,
+        )
+      }
 
       if (cleaned.length === 0) throw new Error('No valid rows after validation')
 
-      for (const batch of batches) {
-        const { error } = await supabase.from('work_entries').insert(batch)
+      const uniqueDates = [...new Set(cleaned.map((row) => row.date))]
+      const existing: ExistingShift[] = []
+      for (const dateBatch of chunk(uniqueDates, 100)) {
+        const { data, error } = await supabase
+          .from('work_entries')
+          .select(
+            'date,platform,daily_wage,tips,hours,km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost',
+          )
+          .eq('workspace_id', workspaceId)
+          .eq('user_id', userId)
+          .in('date', dateBatch)
         if (error) throw new Error(error.message)
-        done += batch.length
-        toast.message(`Imported ${done}/${cleaned.length}`)
+        existing.push(...((data ?? []) as ExistingShift[]))
       }
 
-      toast.success(`Import complete: ${cleaned.length} rows`)
-      setRows(null)
-      setHeaders([])
-      setMapping({})
-      setFile(null)
-      setMapStatus('idle')
-      if (fileInputRef.current) fileInputRef.current.value = ''
+      const plan = classifyAgainstExisting(cleaned, existing)
+      if (plan.updatedRows.length > 0) {
+        setImportPlan(plan)
+        return
+      }
+      if (plan.newRows.length === 0) {
+        toast.success('All rows are already up to date')
+        return
+      }
+
+      done = await writeImportRows(plan.newRows, 'insert')
     } catch (e) {
+      if (typeof e === 'object' && e && 'saved' in e && typeof e.saved === 'number') {
+        done = e.saved
+      }
+      toast.error(e instanceof Error ? e.message : 'Import failed')
+    } finally {
+      if (done > 0) {
+        await queryClient.invalidateQueries({ queryKey: ['work_entries'] })
+      }
+      setIsImporting(false)
+    }
+  }
+
+  function resetImportForm() {
+    setRows(null)
+    setHeaders([])
+    setMapping({})
+    setFile(null)
+    setMapStatus('idle')
+    setImportPlan(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  async function writeImportRows(
+    entries: ImportEntry[],
+    mode: 'insert' | 'upsert',
+  ) {
+    let done = 0
+    for (const batch of chunk(entries, 100)) {
+      const query =
+        mode === 'insert'
+          ? supabase.from('work_entries').insert(batch)
+          : supabase.from('work_entries').upsert(batch, {
+              onConflict: 'workspace_id,user_id,date,platform',
+              ignoreDuplicates: false,
+            })
+      const { error } = await query
+      if (error) {
+        const failed = new Error(error.message) as Error & { saved?: number }
+        failed.saved = done
+        throw failed
+      }
+      done += batch.length
+      toast.message(`Saved ${done}/${entries.length}`)
+    }
+    toast.success(`Import complete: ${entries.length} rows`)
+    resetImportForm()
+    return done
+  }
+
+  async function confirmImport(mode: 'new-only' | 'upsert') {
+    if (!importPlan) return
+    const entries =
+      mode === 'new-only'
+        ? importPlan.newRows
+        : [
+            ...importPlan.newRows,
+            ...importPlan.updatedRows.map((row) => row.entry),
+          ]
+
+    if (entries.length === 0) {
+      toast.success('All rows are already up to date')
+      setImportPlan(null)
+      return
+    }
+
+    setIsImporting(true)
+    let done = 0
+    try {
+      done = await writeImportRows(entries, mode === 'new-only' ? 'insert' : 'upsert')
+    } catch (e) {
+      if (typeof e === 'object' && e && 'saved' in e && typeof e.saved === 'number') {
+        done = e.saved
+      }
       toast.error(e instanceof Error ? e.message : 'Import failed')
     } finally {
       if (done > 0) {
@@ -625,6 +812,66 @@ export function ImportPage() {
                 className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
               >
                 {isImporting ? 'Importing…' : 'Import rows'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {importPlan ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 px-4">
+          <div className="app-card max-h-[85vh] w-full max-w-2xl overflow-auto p-5">
+            <div className="text-sm font-medium">Confirm import changes</div>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {importPlan.newRows.length} νέες εγγραφές,{' '}
+              {importPlan.updatedRows.length} εγγραφές προς ενημέρωση,{' '}
+              {importPlan.unchangedCount} αμετάβλητες.
+            </p>
+            <div className="mt-4 space-y-3">
+              {importPlan.updatedRows.map((row) => (
+                <div
+                  key={shiftKey(row.entry.date, row.entry.platform)}
+                  className="rounded-xl bg-white/[0.03] p-3 text-sm ring-1 ring-white/10"
+                >
+                  <div className="font-medium">
+                    {row.entry.date}
+                    {row.entry.platform ? ` · ${row.entry.platform}` : ''}
+                  </div>
+                  <div className="mt-1 text-xs text-[var(--muted)]">
+                    {row.changes
+                      .map(
+                        (change) =>
+                          `${change.label}: ${formatAmount(change.oldValue)} → ${formatAmount(change.newValue)}`,
+                      )
+                      .join(' · ')}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setImportPlan(null)}
+                disabled={isImporting}
+                className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmImport('new-only')}
+                disabled={isImporting || importPlan.newRows.length === 0}
+                className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-white/10 hover:text-[var(--fg)] disabled:opacity-60"
+              >
+                Import only new ({importPlan.newRows.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmImport('upsert')}
+                disabled={isImporting}
+                className="btn-primary px-3 py-2 text-sm font-medium disabled:opacity-60"
+              >
+                Accept & update
               </button>
             </div>
           </div>
