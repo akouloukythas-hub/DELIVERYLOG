@@ -1,6 +1,6 @@
 import { useAuth } from '@clerk/clerk-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
@@ -56,7 +56,10 @@ function parseNumber(input: unknown) {
       ? body.replaceAll('.', '').replace(',', '.')
       : body.replaceAll(',', '')
   } else if (hasComma) {
-    normalized = body.replace(',', '.')
+    normalized =
+      body.split(',').length - 1 > 1
+        ? body.replaceAll(',', '')
+        : body.replace(',', '.')
   } else if (hasDot && body.split('.').length - 1 > 1) {
     normalized = body.replaceAll('.', '')
   }
@@ -66,27 +69,82 @@ function parseNumber(input: unknown) {
   return Math.round(n * 1000) / 1000
 }
 
-function parseDate(input: unknown) {
-  const s = String(input ?? '').trim()
+type DateOrder = 'DMY' | 'MDY'
+
+function pad2(n: number) {
+  return String(n).padStart(2, '0')
+}
+
+function expandYear(year: string): number {
+  const n = Number(year)
+  if (year.length === 2) return 2000 + n
+  return n
+}
+
+function toIsoDate(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1) return null
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null
+  }
+  return `${year}-${pad2(month)}-${pad2(day)}`
+}
+
+function datePart(raw: unknown): string {
+  return String(raw ?? '').trim().split(/[T\s]/)[0] ?? ''
+}
+
+function isRestRow(row: ParsedRow): boolean {
+  return Object.values(row).some((value) =>
+    String(value ?? '')
+      .normalize('NFD')
+      .replaceAll(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .includes('ρεπο'),
+  )
+}
+
+function detectDateOrder(rawDates: string[]): DateOrder {
+  let dmy = 0
+  let mdy = 0
+  for (const raw of rawDates) {
+    const match = datePart(raw).match(
+      /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/,
+    )
+    if (!match) continue
+    const a = Number(match[1])
+    const b = Number(match[2])
+    if (a > 12 && b <= 12) dmy += 1
+    else if (b > 12 && a <= 12) mdy += 1
+  }
+  return mdy > dmy ? 'MDY' : 'DMY'
+}
+
+function parseFlexibleDate(raw: string, order: DateOrder): string | null {
+  const s = datePart(raw)
   if (!s) return null
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const iso = s.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/)
+  if (iso) return toIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))
 
-  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
-  if (m) {
-    const dd = String(m[1]).padStart(2, '0')
-    const mm = String(m[2]).padStart(2, '0')
-    const yyyy = m[3]
-    return `${yyyy}-${mm}-${dd}`
+  const parts = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/)
+  if (!parts) return null
+
+  let day = Number(order === 'DMY' ? parts[1] : parts[2])
+  let month = Number(order === 'DMY' ? parts[2] : parts[1])
+  const year = expandYear(parts[3])
+
+  if (month > 12 && day <= 12) {
+    const swapped = month
+    month = day
+    day = swapped
   }
 
-  const t = Date.parse(s)
-  if (!Number.isFinite(t)) return null
-  const d = new Date(t)
-  const yyyy = d.getFullYear()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
+  return toIsoDate(year, month, day)
 }
 
 function chunk<T>(arr: T[], size: number) {
@@ -111,6 +169,12 @@ export function ImportPage() {
   const [isParsing, setIsParsing] = useState(false)
   const [isAiMapping, setIsAiMapping] = useState(false)
   const [mapStatus, setMapStatus] = useState<MapStatus>('idle')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const detectedOrder = useMemo(() => {
+    if (!rows || !mapping.date) return 'DMY' as DateOrder
+    return detectDateOrder(rows.map((row) => String(row[mapping.date!] ?? '')))
+  }, [rows, mapping.date])
 
   const validationSummary = useMemo(() => {
     if (!rows) return { ready: 0, missingDate: 0, restRows: 0 }
@@ -120,21 +184,17 @@ export function ImportPage() {
     let restRows = 0
     for (const row of rows) {
       const dateHeader = mapping.date
-      const hasDate = dateHeader ? !!parseDate(row[dateHeader]) : false
+      const hasDate = dateHeader
+        ? !!parseFlexibleDate(row[dateHeader] ?? '', detectedOrder)
+        : false
       if (hasDate) ready += 1
       else missingDate += 1
 
-      if (
-        Object.values(row).some((v) =>
-          String(v ?? '').toLowerCase().includes('ρεπο'),
-        )
-      ) {
-        restRows += 1
-      }
+      if (isRestRow(row)) restRows += 1
     }
 
     return { ready, missingDate, restRows }
-  }, [rows, mapping.date])
+  }, [rows, mapping.date, detectedOrder])
 
   const previewRows = useMemo(() => rows?.slice(0, 5) ?? [], [rows])
   const previewHeaders = useMemo(() => headers.slice(0, 6), [headers])
@@ -145,9 +205,10 @@ export function ImportPage() {
       rows.length > 0 &&
       !!workspaceId &&
       !!dbUserId.data &&
-      !!mapping.date
+      !!mapping.date &&
+      validationSummary.ready > 0
     )
-  }, [rows, workspaceId, dbUserId.data, mapping.date])
+  }, [rows, workspaceId, dbUserId.data, mapping.date, validationSummary.ready])
 
   async function requestAiMapping(
     hs: string[],
@@ -254,12 +315,12 @@ export function ImportPage() {
   async function runImport() {
     if (!rows || rows.length === 0) return
     if (!workspaceId) {
-      toast.error('Workspace not ready — ολο πρώτα το Account sync')
+      toast.error('Workspace not ready — ολοκλήρωσε πρώτα το Account sync')
       return
     }
     const userId = dbUserId.data
     if (!userId) {
-      toast.error('User not synced yet — ολο πρώτα το Account sync')
+      toast.error('User not synced yet — ολοκλήρωσε πρώτα το Account sync')
       return
     }
     const dateHeader = mapping.date
@@ -269,20 +330,17 @@ export function ImportPage() {
     }
 
     setIsImporting(true)
+    let done = 0
     try {
       const mapped = rows.map((r) => {
-        const rest =
-          treatRopoAsZero &&
-          Object.values(r).some((v) =>
-            String(v ?? '').toLowerCase().includes('ρεπο'),
-          )
+        const rest = treatRopoAsZero && isRestRow(r)
 
         const get = (k: AppField) => {
           const h = mapping[k]
           return h ? r[h] : ''
         }
 
-        const date = parseDate(get('date'))
+        const date = parseFlexibleDate(String(get('date') ?? ''), detectedOrder)
         if (!date) return null
 
         return {
@@ -310,7 +368,6 @@ export function ImportPage() {
 
       if (cleaned.length === 0) throw new Error('No valid rows after validation')
 
-      let done = 0
       for (const batch of batches) {
         const { error } = await supabase.from('work_entries').insert(batch)
         if (error) throw new Error(error.message)
@@ -318,16 +375,19 @@ export function ImportPage() {
         toast.message(`Imported ${done}/${cleaned.length}`)
       }
 
-      await queryClient.invalidateQueries({ queryKey: ['work_entries'] })
       toast.success(`Import complete: ${cleaned.length} rows`)
       setRows(null)
       setHeaders([])
       setMapping({})
       setFile(null)
       setMapStatus('idle')
+      if (fileInputRef.current) fileInputRef.current.value = ''
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Import failed')
     } finally {
+      if (done > 0) {
+        await queryClient.invalidateQueries({ queryKey: ['work_entries'] })
+      }
       setIsImporting(false)
     }
   }
@@ -390,8 +450,12 @@ export function ImportPage() {
         </div>
         <label className="mt-5 grid cursor-pointer place-items-center rounded-2xl border border-dashed border-white/15 bg-white/[0.03] p-8 text-center transition hover:border-[var(--brand)] hover:bg-white/[0.05]">
           <input
+            ref={fileInputRef}
             type="file"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null)
+              e.currentTarget.value = ''
+            }}
             className="sr-only"
             accept=".csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
           />
@@ -481,7 +545,12 @@ export function ImportPage() {
             ))}
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          <div className="mt-5 text-xs text-[var(--muted)]">
+            Detected date format:{' '}
+            {detectedOrder === 'MDY' ? 'MM/DD/YYYY' : 'DD/MM/YYYY'}
+          </div>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl bg-emerald-500/10 p-3 ring-1 ring-emerald-500/20">
               <div className="text-2xl font-semibold text-emerald-200">
                 {validationSummary.ready}
