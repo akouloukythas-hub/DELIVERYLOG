@@ -1,16 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { ThemeContext, type ThemeChoice, type ThemeContextValue } from './theme-context'
 
-export type ThemeChoice = 'light' | 'dark' | 'system'
+export type { ThemeChoice }
 
 const STORAGE_KEY = 'deliverylog-theme'
-
-type ThemeContextValue = {
-  choice: ThemeChoice
-  resolved: 'light' | 'dark'
-  setChoice: (choice: ThemeChoice) => void
-}
-
-const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 function readChoice(): ThemeChoice {
   try {
@@ -67,10 +60,4 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
-}
-
-export function useTheme() {
-  const value = useContext(ThemeContext)
-  if (!value) throw new Error('useTheme must be used within ThemeProvider')
-  return value
 }

@@ -1,8 +1,22 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { useWorkspaceSettings } from '../hooks/useWorkspaceSettings'
 import { asNumber } from '../lib/number'
+
+function settingsDraft(settings: {
+  default_hourly_rate?: unknown
+  holiday_hourly_rate?: unknown
+  default_fuel_allowance?: unknown
+  default_platform?: string | null
+} | null | undefined) {
+  return {
+    default_hourly_rate: String(asNumber(settings?.default_hourly_rate)),
+    holiday_hourly_rate: String(asNumber(settings?.holiday_hourly_rate)),
+    default_fuel_allowance: String(asNumber(settings?.default_fuel_allowance)),
+    default_platform: settings?.default_platform ?? '',
+  }
+}
 
 function parseNonNegative(raw: string, label: string) {
   const trimmed = raw.trim()
@@ -16,21 +30,12 @@ function parseNonNegative(raw: string, label: string) {
 export function SettingsPage() {
   const { query, saveMutation } = useWorkspaceSettings()
   const settings = query.data
-  const [draft, setDraft] = useState({
-    default_hourly_rate: '0',
-    holiday_hourly_rate: '0',
-    default_fuel_allowance: '0',
-    default_platform: '',
-  })
-
-  useEffect(() => {
-    setDraft({
-      default_hourly_rate: String(asNumber(settings?.default_hourly_rate)),
-      holiday_hourly_rate: String(asNumber(settings?.holiday_hourly_rate)),
-      default_fuel_allowance: String(asNumber(settings?.default_fuel_allowance)),
-      default_platform: settings?.default_platform ?? '',
-    })
-  }, [settings])
+  const [draft, setDraft] = useState(() => settingsDraft(settings))
+  const [syncedSettings, setSyncedSettings] = useState(settings)
+  if (settings !== syncedSettings) {
+    setSyncedSettings(settings)
+    setDraft(settingsDraft(settings))
+  }
 
   async function save() {
     try {

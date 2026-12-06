@@ -8,9 +8,18 @@ const EnvSchema = z.object({
   VITE_CLERK_JWT_TEMPLATE: z.string().min(1).optional(),
 })
 
-export const env = EnvSchema.parse({
+const parsedEnv = EnvSchema.safeParse({
   VITE_CLERK_PUBLISHABLE_KEY: import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
   VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
   VITE_SUPABASE_ANON_KEY: import.meta.env.VITE_SUPABASE_ANON_KEY,
   VITE_CLERK_JWT_TEMPLATE: import.meta.env.VITE_CLERK_JWT_TEMPLATE || undefined,
 })
+
+if (!parsedEnv.success) {
+  const details = parsedEnv.error.issues
+    .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+    .join('; ')
+  throw new Error(`Invalid environment configuration. ${details}`)
+}
+
+export const env = parsedEnv.data

@@ -347,17 +347,25 @@ export function ShiftEntryForm({
   const [dateOpen, setDateOpen] = useState(false)
   const [notes, setNotes] = useState('')
   const [extrasOpen, setExtrasOpen] = useState(() => editing && hasExtraExpenses(draft))
+  const expenseSignature = [
+    draft.fuel_price_per_liter,
+    draft.fuel_liters,
+    draft.service_cost,
+    draft.fixed_cost,
+  ].join('\0')
+  const [seenExpenseSignature, setSeenExpenseSignature] = useState(expenseSignature)
+  const [seenFuelPriceRequest, setSeenFuelPriceRequest] = useState(fuelPriceRequest)
+  if (expenseSignature !== seenExpenseSignature) {
+    setSeenExpenseSignature(expenseSignature)
+    if (hasExtraExpenses(draft)) setExtrasOpen(true)
+  }
+  if (fuelPriceRequest !== seenFuelPriceRequest) {
+    setSeenFuelPriceRequest(fuelPriceRequest)
+    if (fuelPriceRequest > 0) setExtrasOpen(true)
+  }
   const onShift = dayKind !== 'off'
   const ready = entryDraftReady(draft) && !saving
   const holidayRate = asNumber(settings?.holiday_hourly_rate)
-
-  useEffect(() => {
-    if (hasExtraExpenses(draft)) setExtrasOpen(true)
-  }, [draft.fuel_price_per_liter, draft.fuel_liters, draft.service_cost, draft.fixed_cost])
-
-  useEffect(() => {
-    if (fuelPriceRequest > 0) setExtrasOpen(true)
-  }, [fuelPriceRequest])
 
   return (
     <>
@@ -758,7 +766,7 @@ export function ShiftEntryForm({
   )
 }
 
-export function entryDraftReady(draft: EntryDraft) {
+function entryDraftReady(draft: EntryDraft) {
   const parsed = parseISO(draft.date)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date) || Number.isNaN(parsed.getTime())) return false
   const numeric: (keyof EntryDraft)[] = [

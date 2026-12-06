@@ -25,8 +25,8 @@ import {
 import { cn } from '../lib/utils'
 import { useWorkspace } from '../hooks/useWorkspace'
 import { Toaster } from 'sonner'
-import { useTheme, type ThemeChoice } from './ThemeProvider'
-import { usePageChrome } from './PageChrome'
+import { usePageChrome } from './page-chrome-context'
+import { useTheme, type ThemeChoice } from './theme-context'
 
 const SIDEBAR_COLLAPSED_KEY = 'deliverylog.sidebar-collapsed'
 
@@ -102,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   function cycleTheme() {
     const order: ThemeChoice[] = ['system', 'light', 'dark']
     const next = order[(order.indexOf(choice) + 1) % order.length]
-    setChoice(next)
+    if (next) setChoice(next)
   }
 
   return (

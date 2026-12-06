@@ -1,6 +1,6 @@
 import { useAuth } from '@clerk/clerk-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 
 const SYNC_TOAST_ID = 'account-sync'
@@ -30,14 +30,18 @@ function showSyncError(message: string, onRetry: () => void) {
 export function FirstLoginSync() {
   const { getToken, isLoaded, isSignedIn, userId } = useAuth()
   const queryClient = useQueryClient()
+  const runSyncRef = useRef<() => Promise<void>>(async () => {})
 
   const runSync = useCallback(async () => {
+    const retry = () => {
+      void runSyncRef.current()
+    }
     if (inFlightSync) {
       try {
         await inFlightSync
         toast.dismiss(SYNC_TOAST_ID)
       } catch (e) {
-        showSyncError(e instanceof Error ? e.message : 'Sync failed', () => void runSync())
+        showSyncError(e instanceof Error ? e.message : 'Sync failed', retry)
       }
       return
     }
@@ -75,9 +79,13 @@ export function FirstLoginSync() {
       await inFlightSync
       toast.dismiss(SYNC_TOAST_ID)
     } catch (e) {
-      showSyncError(e instanceof Error ? e.message : 'Sync failed', () => void runSync())
+      showSyncError(e instanceof Error ? e.message : 'Sync failed', retry)
     }
   }, [getToken, queryClient])
+
+  useEffect(() => {
+    runSyncRef.current = runSync
+  }, [runSync])
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !userId) return

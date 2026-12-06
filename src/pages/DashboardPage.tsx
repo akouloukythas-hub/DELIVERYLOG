@@ -27,7 +27,7 @@ import {
 } from 'recharts'
 import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
-import { usePageChrome } from '../components/PageChrome'
+import { usePageChrome } from '../components/page-chrome-context'
 import { cn } from '../lib/utils'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { DeltaPill } from '../components/ui/DeltaPill'
@@ -331,20 +331,17 @@ export function DashboardPage() {
     if (!resolved) throw new Error('Month period failed to resolve')
     return { ...resolved, kind: 'month' }
   })
-
-  useEffect(() => {
-    const next = resolveDashboardPeriod(period, customRange, cursor)
-    if (!next) return
-    setCommittedPeriod((current) =>
-      current.startDate === next.startDate &&
-      current.endDate === next.endDate &&
-      current.label === next.label &&
-      current.shortLabel === next.shortLabel &&
-      current.kind === period
-        ? current
-        : { ...next, kind: period },
-    )
-  }, [period, customRange, cursor])
+  const nextPeriod = resolveDashboardPeriod(period, customRange, cursor)
+  if (
+    nextPeriod &&
+    (committedPeriod.startDate !== nextPeriod.startDate ||
+      committedPeriod.endDate !== nextPeriod.endDate ||
+      committedPeriod.label !== nextPeriod.label ||
+      committedPeriod.shortLabel !== nextPeriod.shortLabel ||
+      committedPeriod.kind !== period)
+  ) {
+    setCommittedPeriod({ ...nextPeriod, kind: period })
+  }
 
   function stepPeriod(direction: -1 | 1) {
     if (period === 'custom') {

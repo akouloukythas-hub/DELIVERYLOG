@@ -6,8 +6,6 @@ import { isOffEntry } from '../lib/workEntry'
 import type { WorkEntryRow } from '../lib/types'
 import { EntryActionsMenu } from './EntryActionsMenu'
 
-export { isOffEntry }
-
 function measure(value: number) {
   return new Intl.NumberFormat('el-GR', { maximumFractionDigits: 2 }).format(value)
 }

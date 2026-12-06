@@ -129,7 +129,7 @@ function detectDateOrder(rawDates: string[]): DateOrder {
   let mdy = 0
   for (const raw of rawDates) {
     const match = datePart(raw).match(
-      /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/,
+      /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/,
     )
     if (!match) continue
     const a = Number(match[1])
@@ -144,15 +144,17 @@ function parseFlexibleDate(raw: string, order: DateOrder): string | null {
   const s = datePart(raw)
   if (!s) return null
 
-  const iso = s.match(/^(\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})$/)
+  const iso = s.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/)
   if (iso) return toIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))
 
-  const parts = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/)
+  const parts = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/)
   if (!parts) return null
 
   let day = Number(order === 'DMY' ? parts[1] : parts[2])
   let month = Number(order === 'DMY' ? parts[2] : parts[1])
-  const year = expandYear(parts[3])
+  const yearPart = parts[3]
+  if (!yearPart) return null
+  const year = expandYear(yearPart)
 
   if (month > 12 && day <= 12) {
     const swapped = month

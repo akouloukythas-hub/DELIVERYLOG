@@ -36,9 +36,12 @@ export function MonthWheel({
   const stopDrag = useRef<(() => void) | null>(null)
   const [dragging, setDragging] = useState(false)
   const [scrollTop, setScrollTop] = useState(0)
-  valueRef.current = value
-  onChangeRef.current = onChange
-  onPickRef.current = onPick
+
+  useEffect(() => {
+    valueRef.current = value
+    onChangeRef.current = onChange
+    onPickRef.current = onPick
+  }, [value, onChange, onPick])
 
   useEffect(
     () => () => {
@@ -62,7 +65,9 @@ export function MonthWheel({
       const next = Math.max(0, Math.min(months.length - 1, current + Math.sign(event.deltaY)))
       window.clearTimeout(settleTimer.current)
       node.scrollTo({ top: next * ROW, behavior: 'smooth' })
-      const month = format(months[next], 'yyyy-MM')
+      const monthDate = months[next]
+      if (!monthDate) return
+      const month = format(monthDate, 'yyyy-MM')
       if (month !== valueRef.current) onChangeRef.current(month)
     }
     node.addEventListener('wheel', onWheel, { passive: false })
@@ -79,7 +84,9 @@ export function MonthWheel({
 
   function selectIndex(index: number) {
     const clamped = Math.max(0, Math.min(months.length - 1, index))
-    const next = format(months[clamped], 'yyyy-MM')
+    const monthDate = months[clamped]
+    if (!monthDate) return
+    const next = format(monthDate, 'yyyy-MM')
     if (next !== valueRef.current) onChange(next)
   }
 
@@ -112,7 +119,10 @@ export function MonthWheel({
     setSnap(node, true)
     node.scrollTo({ top: index * ROW, behavior: state.moved ? 'smooth' : 'auto' })
     selectIndex(index)
-    if (!state.moved && state.clicked != null) onPickRef.current?.(format(months[index], 'yyyy-MM'))
+    const picked = months[index]
+    if (!state.moved && state.clicked != null && picked) {
+      onPickRef.current?.(format(picked, 'yyyy-MM'))
+    }
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
