@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fail closed when secret scanning cannot run.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "gitleaks δεν είναι εγκατεστημένο. Το commit σταματά (fail-closed)." >&2
+  echo "Εγκατάσταση: winget install Gitleaks.Gitleaks" >&2
+  exit 1
+fi
+
+exec gitleaks protect --staged --verbose --redact
