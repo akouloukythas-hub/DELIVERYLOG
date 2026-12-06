@@ -118,6 +118,7 @@ export function WorkLogPage() {
             wageTouched={form.wageTouched}
             settings={form.settings}
             saving={form.saving}
+            fuelPriceRequest={form.fuelPriceRequest}
             onClose={() => navigate('/dashboard')}
             onSave={() => void save()}
             onShiftMode={form.onShiftMode}

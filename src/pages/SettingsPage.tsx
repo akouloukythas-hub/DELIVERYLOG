@@ -2,10 +2,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { useWorkspaceSettings } from '../hooks/useWorkspaceSettings'
-function settingNumber(value: number | string | null | undefined) {
-  const n = Number(value ?? 0)
-  return Number.isFinite(n) ? n : 0
-}
+import { asNumber } from '../lib/number'
 
 function parseNonNegative(raw: string, label: string) {
   const trimmed = raw.trim()
@@ -28,9 +25,9 @@ export function SettingsPage() {
 
   useEffect(() => {
     setDraft({
-      default_hourly_rate: String(settingNumber(settings?.default_hourly_rate)),
-      holiday_hourly_rate: String(settingNumber(settings?.holiday_hourly_rate)),
-      default_fuel_allowance: String(settingNumber(settings?.default_fuel_allowance)),
+      default_hourly_rate: String(asNumber(settings?.default_hourly_rate)),
+      holiday_hourly_rate: String(asNumber(settings?.holiday_hourly_rate)),
+      default_fuel_allowance: String(asNumber(settings?.default_fuel_allowance)),
       default_platform: settings?.default_platform ?? '',
     })
   }, [settings])

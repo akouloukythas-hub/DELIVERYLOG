@@ -1,12 +1,11 @@
 import { useMemo } from 'react'
+import { isOffEntry } from '../lib/workEntry'
+import { asNumber } from '../lib/number'
 import { useWorkEntries } from './useWorkEntries'
 import type { WorkEntryRow } from '../lib/types'
 
-function sumBy<T>(items: T[], get: (t: T) => number) {
-  return items.reduce((acc, it) => {
-    const value = get(it)
-    return acc + (Number.isFinite(value) ? value : 0)
-  }, 0)
+function sumBy<T>(items: T[], get: (t: T) => unknown) {
+  return items.reduce((acc, it) => acc + asNumber(get(it)), 0)
 }
 
 function safeRatio(numerator: number, denominator: number) {
@@ -16,15 +15,15 @@ function safeRatio(numerator: number, denominator: number) {
 }
 
 export function entryRevenue(e: WorkEntryRow) {
-  return (e.daily_wage ?? 0) + (e.tips ?? 0)
+  return asNumber(e.daily_wage) + asNumber(e.tips)
 }
 
 export function entryFuelCost(e: WorkEntryRow) {
-  return (e.fuel_liters ?? 0) * (e.fuel_price_per_liter ?? 0)
+  return asNumber(e.fuel_liters) * asNumber(e.fuel_price_per_liter)
 }
 
 export function entryNet(e: WorkEntryRow) {
-  const expenses = entryFuelCost(e) + (e.service_cost ?? 0) + (e.fixed_cost ?? 0)
+  const expenses = entryFuelCost(e) + asNumber(e.service_cost) + asNumber(e.fixed_cost)
   return entryRevenue(e) - expenses
 }
 
@@ -36,20 +35,22 @@ export function percentDelta(current: number, previous: number): number | null {
 
 export function computeAnalytics(entries: WorkEntryRow[]) {
   const totalRevenue = sumBy(entries, entryRevenue)
-  const totalTips = sumBy(entries, (e) => e.tips ?? 0)
+  const totalTips = sumBy(entries, (e) => e.tips)
   const totalExpenses = sumBy(entries, (e) => entryRevenue(e) - entryNet(e))
   const totalComp = totalRevenue - totalExpenses
 
-  const totalHours = sumBy(entries, (e) => e.hours ?? 0)
+  const totalHours = sumBy(entries, (e) => e.hours)
   const avgHourly = safeRatio(totalComp, totalHours)
 
-  const totalKm = sumBy(entries, (e) => e.km ?? 0)
-  const fuelLiters = sumBy(entries, (e) => e.fuel_liters ?? 0)
+  const totalKm = sumBy(entries, (e) => e.km)
+  const fuelLiters = sumBy(entries, (e) => e.fuel_liters)
   const avgConsumptionPer100 = safeRatio(fuelLiters * 100, totalKm)
   const costPerKm = safeRatio(totalExpenses, totalKm)
 
-  const totalOrders = sumBy(entries, (e) => e.orders ?? 0)
-  const distinctDays = new Set(entries.map((e) => e.date)).size
+  const totalOrders = sumBy(entries, (e) => e.orders)
+  const distinctDays = new Set(
+    entries.filter((entry) => !isOffEntry(entry)).map((entry) => entry.date),
+  ).size
   const avgOrdersPerDay = safeRatio(totalOrders, distinctDays)
   const ordersPerHour = safeRatio(totalOrders, totalHours)
   const avgTipPerOrder = safeRatio(totalTips, totalOrders)

@@ -4,6 +4,7 @@ import { Briefcase, Check, Confetti, Moon, Plus, X } from '@phosphor-icons/react
 import { format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { entryNet, percentDelta } from '../hooks/useAnalytics'
+import { asNumber } from '../lib/number'
 import type { WorkspaceSettings } from '../hooks/useWorkspaceSettings'
 import type { WorkEntryRow } from '../lib/types'
 import { InlineCalendar } from './InlineCalendar'
@@ -24,11 +25,6 @@ export type EntryDraft = {
   fuel_cost: string
   service_cost: string
   fixed_cost: string
-}
-
-function settingNumber(value: number | string | null | undefined) {
-  const n = Number(value ?? 0)
-  return Number.isFinite(n) ? n : 0
 }
 
 function draftNumber(raw: string) {
@@ -57,17 +53,22 @@ function useCachedAverageHourly() {
   let hours = 0
   for (const row of rows.values()) {
     net += entryNet(row)
-    hours += row.hours ?? 0
+    hours += asNumber(row.hours)
   }
   return hours > 0 ? net / hours : null
 }
 
 function LiveShiftPreview({ draft }: { draft: EntryDraft }) {
   const hours = draftNumber(draft.hours)
+  const statedFuelCost = asNumber(draft.fuel_cost)
+  const fuelExpense =
+    statedFuelCost > 0
+      ? statedFuelCost
+      : asNumber(draft.fuel_liters) * asNumber(draft.fuel_price_per_liter)
   const net =
     draftNumber(draft.daily_wage) +
     draftNumber(draft.tips) -
-    draftNumber(draft.fuel_cost) -
+    fuelExpense -
     draftNumber(draft.service_cost) -
     draftNumber(draft.fixed_cost)
   const hourly = hours > 0 ? net / hours : 0
@@ -221,9 +222,9 @@ function wageHint(
   settings: WorkspaceSettings | null | undefined,
 ) {
   if (editing || wageTouched) return 'Χειροκίνητα'
-  const base = settingNumber(settings?.default_hourly_rate)
-  const holidayRate = settingNumber(settings?.holiday_hourly_rate)
-  const allowance = settingNumber(settings?.default_fuel_allowance)
+  const base = asNumber(settings?.default_hourly_rate)
+  const holidayRate = asNumber(settings?.holiday_hourly_rate)
+  const allowance = asNumber(settings?.default_fuel_allowance)
   const rate = holiday && holidayRate > 0 ? holidayRate : base
   if (!(rate > 0 || allowance > 0)) return null
   return `Αυτόματα · ${money(rate)} €/h + ${money(allowance)} € καύσιμα`
@@ -300,6 +301,7 @@ export function ShiftEntryForm({
   wageTouched,
   settings,
   saving,
+  fuelPriceRequest,
   onClose,
   onSave,
   onShiftMode,
@@ -313,6 +315,7 @@ export function ShiftEntryForm({
   wageTouched: boolean
   settings: WorkspaceSettings | null | undefined
   saving: boolean
+  fuelPriceRequest: number
   onClose: () => void
   onSave: () => void
   onShiftMode: (mode: 'shift' | 'off') => void
@@ -325,11 +328,15 @@ export function ShiftEntryForm({
   const [extrasOpen, setExtrasOpen] = useState(() => editing && hasExtraExpenses(draft))
   const onShift = dayKind !== 'off'
   const ready = entryDraftReady(draft) && !saving
-  const holidayRate = settingNumber(settings?.holiday_hourly_rate)
+  const holidayRate = asNumber(settings?.holiday_hourly_rate)
 
   useEffect(() => {
     if (hasExtraExpenses(draft)) setExtrasOpen(true)
   }, [draft.fuel_price_per_liter, draft.fuel_liters, draft.service_cost, draft.fixed_cost])
+
+  useEffect(() => {
+    if (fuelPriceRequest > 0) setExtrasOpen(true)
+  }, [fuelPriceRequest])
 
   return (
     <>

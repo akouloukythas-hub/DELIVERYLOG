@@ -1,8 +1,12 @@
 import { format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { entryNet } from '../hooks/useAnalytics'
+import { asNumber } from '../lib/number'
+import { isOffEntry } from '../lib/workEntry'
 import type { WorkEntryRow } from '../lib/types'
 import { EntryActionsMenu } from './EntryActionsMenu'
+
+export { isOffEntry }
 
 function measure(value: number) {
   return new Intl.NumberFormat('el-GR', { maximumFractionDigits: 2 }).format(value)
@@ -17,26 +21,12 @@ function moneyParts(amount: number) {
   return { sign: amount < 0 ? '−' : '', whole, fraction }
 }
 
-export function isOffEntry(entry: WorkEntryRow) {
-  return (
-    (entry.daily_wage ?? 0) === 0 &&
-    (entry.tips ?? 0) === 0 &&
-    (entry.hours ?? 0) === 0 &&
-    (entry.km ?? 0) === 0 &&
-    (entry.orders ?? 0) === 0 &&
-    (entry.fuel_liters ?? 0) === 0 &&
-    (entry.fuel_price_per_liter ?? 0) === 0 &&
-    (entry.service_cost ?? 0) === 0 &&
-    (entry.fixed_cost ?? 0) === 0
-  )
-}
-
 function metaLine(entry: WorkEntryRow) {
   const platform = entry.platform?.trim()
   const parts = [
     platform || null,
-    `${measure(entry.hours ?? 0)}h`,
-    `${measure(entry.orders ?? 0)} παρ.`,
+    `${measure(asNumber(entry.hours))}h`,
+    `${measure(asNumber(entry.orders))} παρ.`,
   ].filter(Boolean)
   return parts.join(' · ')
 }

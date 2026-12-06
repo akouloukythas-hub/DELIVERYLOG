@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import type { EntryDraft } from '../components/ShiftEntryForm'
+import { asNumber } from '../lib/number'
 import type { WorkEntryRow } from '../lib/types'
 import { useDbUserId } from './useDbUserId'
 import { useWorkEntries } from './useWorkEntries'
@@ -21,9 +22,12 @@ const numericDraftFields: { key: keyof EntryDraft; label: string }[] = [
   { key: 'fixed_cost', label: 'Πάγια έξοδα' },
 ]
 
-function draftAmount(value: number | null | undefined) {
-  const n = Number(value ?? 0)
-  if (!Number.isFinite(n) || n === 0) return '0'
+const FUEL_PRICE_REQUIRED =
+  'Συμπλήρωσε και την τιμή λίτρου (€/L) στα επιπλέον έξοδα για να αποθηκευτεί το κόστος καυσίμου'
+
+function draftAmount(value: unknown) {
+  const n = asNumber(value)
+  if (n === 0) return '0'
   return String(n)
 }
 
@@ -44,11 +48,6 @@ function createEmptyDraft(): EntryDraft {
   }
 }
 
-function settingNumber(value: number | string | null | undefined) {
-  const n = Number(value ?? 0)
-  return Number.isFinite(n) ? n : 0
-}
-
 function wageFromHours(
   hoursRaw: string,
   isHoliday: boolean,
@@ -56,9 +55,9 @@ function wageFromHours(
 ) {
   const hours = Number(hoursRaw.trim() === '' ? 0 : hoursRaw)
   if (!Number.isFinite(hours) || hours <= 0) return '0'
-  const base = settingNumber(settings?.default_hourly_rate)
-  const holiday = settingNumber(settings?.holiday_hourly_rate)
-  const allowance = settingNumber(settings?.default_fuel_allowance)
+  const base = asNumber(settings?.default_hourly_rate)
+  const holiday = asNumber(settings?.holiday_hourly_rate)
+  const allowance = asNumber(settings?.default_fuel_allowance)
   const rate = isHoliday && holiday > 0 ? holiday : base
   if (!(rate > 0 || allowance > 0)) return null
   return String(Math.round((hours * rate + allowance) * 100) / 100)
@@ -89,6 +88,8 @@ export function useShiftEntryForm() {
   const [isHoliday, setIsHoliday] = useState(false)
   const [dayKind, setDayKind] = useState<'normal' | 'holiday' | 'off'>('normal')
   const [wageTouched, setWageTouched] = useState(false)
+  const [fuelPriceRequest, setFuelPriceRequest] = useState(0)
+  const submitLockRef = useRef(false)
 
   const { workspaceId, createMutation, updateMutation, deleteMutation } = useWorkEntries({ list: false })
   const dbUserId = useDbUserId()
@@ -121,10 +122,11 @@ export function useShiftEntryForm() {
       orders: draftAmount(entry.orders),
       fuel_liters: draftAmount(entry.fuel_liters),
       fuel_price_per_liter: draftAmount(entry.fuel_price_per_liter),
-      fuel_cost:
-        (entry.fuel_liters ?? 0) > 0 && (entry.fuel_price_per_liter ?? 0) > 0
-          ? String(Math.round(entry.fuel_liters * entry.fuel_price_per_liter * 100) / 100)
-          : '',
+      fuel_cost: (() => {
+        const liters = asNumber(entry.fuel_liters)
+        const price = asNumber(entry.fuel_price_per_liter)
+        return liters > 0 && price > 0 ? String(Math.round(liters * price * 100) / 100) : ''
+      })(),
       service_cost: draftAmount(entry.service_cost),
       fixed_cost: draftAmount(entry.fixed_cost),
     })
@@ -150,9 +152,10 @@ export function useShiftEntryForm() {
   }
 
   function updateDraft(key: keyof EntryDraft, value: string) {
+    if (draft[key] === value) return
+    if (key === 'daily_wage') setWageTouched(true)
     setDraft((current) => {
       if (current[key] === value) return current
-      if (key === 'daily_wage') setWageTouched(true)
       const next = { ...current, [key]: value }
       if (key === 'hours' && !editing && !wageTouched) {
         const wage = wageFromHours(value, isHoliday, settings)
@@ -199,11 +202,17 @@ export function useShiftEntryForm() {
   }
 
   async function submit() {
+    if (submitLockRef.current) return null
+    submitLockRef.current = true
     try {
       if (!workspaceId) throw new Error('Workspace not ready')
       const userId = dbUserId.data
       if (!userId) throw new Error('User not synced yet')
       if (!draft.date.trim()) throw new Error('Η ημερομηνία είναι υποχρεωτική')
+      if (asNumber(draft.fuel_cost) > 0 && asNumber(draft.fuel_price_per_liter) <= 0) {
+        setFuelPriceRequest((current) => current + 1)
+        throw new Error(FUEL_PRICE_REQUIRED)
+      }
 
       const numbers = Object.fromEntries(
         numericDraftFields.map(({ key, label }) => [key, parseNonNegative(draft[key], label)]),
@@ -237,6 +246,8 @@ export function useShiftEntryForm() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Η αποθήκευση απέτυχε')
       return null
+    } finally {
+      submitLockRef.current = false
     }
   }
 
@@ -247,6 +258,7 @@ export function useShiftEntryForm() {
     draft,
     dayKind,
     wageTouched,
+    fuelPriceRequest,
     settings,
     settingsQuery,
     workspaceId,

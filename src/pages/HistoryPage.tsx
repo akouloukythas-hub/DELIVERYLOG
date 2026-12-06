@@ -25,6 +25,7 @@ import {
 import { entryNet } from '../hooks/useAnalytics'
 import { useShiftEntryForm } from '../hooks/useShiftEntryForm'
 import { useWorkEntries } from '../hooks/useWorkEntries'
+import { asNumber } from '../lib/number'
 import { cn } from '../lib/utils'
 import type { WorkEntryRow } from '../lib/types'
 
@@ -88,9 +89,9 @@ function defaultOrder(a: WorkEntryRow, b: WorkEntryRow) {
 function sortValue(entry: WorkEntryRow, key: SortKey) {
   if (key === 'date') return entry.date
   if (key === 'platform') return (entry.platform ?? '').trim().toLocaleLowerCase('el')
-  if (key === 'net') return entryNet(entry)
-  if (key === 'hours') return entry.hours ?? 0
-  return entry.orders ?? 0
+  if (key === 'net') return asNumber(entryNet(entry))
+  if (key === 'hours') return asNumber(entry.hours)
+  return asNumber(entry.orders)
 }
 
 function compareEntries(a: WorkEntryRow, b: WorkEntryRow, key: SortKey, dir: SortDir) {
@@ -99,7 +100,7 @@ function compareEntries(a: WorkEntryRow, b: WorkEntryRow, key: SortKey, dir: Sor
   const order =
     typeof left === 'string' && typeof right === 'string'
       ? left.localeCompare(right, 'el')
-      : Number(left) - Number(right)
+      : asNumber(left) - asNumber(right)
   if (order !== 0) return dir === 'asc' ? order : -order
   return defaultOrder(a, b)
 }
@@ -265,7 +266,7 @@ export function HistoryPage() {
       ) : (
         <div className="space-y-4">
           {weeks.map((week) => {
-            const hours = week.items.reduce((sum, entry) => sum + (entry.hours ?? 0), 0)
+            const hours = week.items.reduce((sum, entry) => sum + asNumber(entry.hours), 0)
             const net = week.items.reduce((sum, entry) => sum + entryNet(entry), 0)
             return (
               <div key={week.weekKey} className="app-card overflow-hidden">
@@ -418,6 +419,7 @@ export function HistoryPage() {
             wageTouched={form.wageTouched}
             settings={form.settings}
             saving={form.saving}
+            fuelPriceRequest={form.fuelPriceRequest}
             onClose={() => form.setIsOpen(false)}
             onSave={() => void form.submit()}
             onShiftMode={form.onShiftMode}
@@ -680,8 +682,8 @@ function HistoryTableRow({
       <td className={cn(CELL, 'text-left font-medium')}>{dateLabel}</td>
       <td className={cn(CELL, 'text-left text-[var(--text-secondary)]')}>{entry.platform?.trim() || '—'}</td>
       <td className={cn(CELL, 'text-right font-medium tabular-nums')}>{money(entryNet(entry))}</td>
-      <td className={cn(CELL, 'text-right text-[var(--text-secondary)] tabular-nums')}>{num(entry.hours ?? 0)}</td>
-      <td className={cn(CELL, 'text-right text-[var(--text-secondary)] tabular-nums')}>{num(entry.orders ?? 0)}</td>
+      <td className={cn(CELL, 'text-right text-[var(--text-secondary)] tabular-nums')}>{num(asNumber(entry.hours))}</td>
+      <td className={cn(CELL, 'text-right text-[var(--text-secondary)] tabular-nums')}>{num(asNumber(entry.orders))}</td>
       <td className={cn(CELL, 'text-right')} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
         <EntryActionsMenu onOpen={onOpen} onDelete={onDelete} />
       </td>

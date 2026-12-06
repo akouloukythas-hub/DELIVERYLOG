@@ -51,6 +51,7 @@ import {
   type DashboardPeriod,
   type ResolvedDashboardPeriod,
 } from '../lib/dashboardPeriod'
+import { asNumber } from '../lib/number'
 import type { WorkEntryRow } from '../lib/types'
 
 const PERIODS: { id: DashboardPeriod; label: string }[] = [
@@ -99,11 +100,6 @@ function num(n: number) {
   return new Intl.NumberFormat('el-GR', { maximumFractionDigits: 2 }).format(n)
 }
 
-function asNumber(value: unknown) {
-  const n = Number(value ?? 0)
-  return Number.isFinite(n) ? n : 0
-}
-
 function bucketLabel(key: string) {
   const parsed = parseISO(key.length === 7 ? `${key}-01` : key)
   return format(parsed, key.length === 7 ? 'MMM yy' : 'd MMM', { locale: el })
@@ -128,8 +124,8 @@ function timeSeries(entries: WorkEntryRow[], grain: 'day' | 'month', startDate: 
     if (!bucket) continue
     bucket.revenue += entryRevenue(entry)
     bucket.fuel += entryFuelCost(entry)
-    bucket.liters += entry.fuel_liters ?? 0
-    bucket.km += entry.km ?? 0
+    bucket.liters += asNumber(entry.fuel_liters)
+    bucket.km += asNumber(entry.km)
   }
   const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
   return keys.map((key) => {
@@ -155,7 +151,7 @@ function dailyPerformance(entries: WorkEntryRow[], startDate: string, endDate: s
     const bucket = buckets.get(entry.date.slice(0, 10))
     if (!bucket) continue
     bucket.net += entryNet(entry)
-    bucket.hours += entry.hours ?? 0
+    bucket.hours += asNumber(entry.hours)
   }
   const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
   return keys.map((key) => {
@@ -176,8 +172,8 @@ function seasonalSeries(entries: WorkEntryRow[], startDate: string, endDate: str
     const bucket = buckets.get(grain === 'month' ? entry.date.slice(0, 7) : entry.date.slice(0, 10))
     if (!bucket) continue
     bucket.net += entryNet(entry)
-    bucket.hours += entry.hours ?? 0
-    bucket.orders += entry.orders ?? 0
+    bucket.hours += asNumber(entry.hours)
+    bucket.orders += asNumber(entry.orders)
   }
   const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
   return keys.map((key) => {
