@@ -22,12 +22,23 @@ export const APP_FIELD_KEYS = [
 
 export type AppFieldKey = (typeof APP_FIELD_KEYS)[number]
 
+const MAX_CELL_CHARS = 500
+const MAX_ROW_KEYS = 50
+const MAX_HEADER_CHARS = 200
+const MAX_BODY_BYTES = 64 * 1024
+const GEMINI_TIMEOUT_MS = 10_000
+const RATE_WINDOW_MS = 10 * 60 * 1000
+const RATE_MAX_REQUESTS = 10
+
+const importMapHits = new Map<string, number[]>()
+
+const SampleRowSchema = z
+  .record(z.string().min(1).max(MAX_HEADER_CHARS), z.string().max(MAX_CELL_CHARS))
+  .refine((row) => Object.keys(row).length <= MAX_ROW_KEYS)
+
 const ImportMapBodySchema = z.object({
-  headers: z.array(z.string().min(1).max(200)).min(1).max(50),
-  sampleRows: z
-    .array(z.record(z.string(), z.string()))
-    .max(5)
-    .default([]),
+  headers: z.array(z.string().min(1).max(MAX_HEADER_CHARS)).min(1).max(MAX_ROW_KEYS),
+  sampleRows: z.array(SampleRowSchema).max(5).default([]),
   appFields: z
     .array(z.enum(APP_FIELD_KEYS))
     .min(1)
@@ -41,6 +52,70 @@ export type ImportMapOk = {
   confidence: Partial<Record<AppFieldKey, number>>
   notes?: string
   source: 'gemini'
+}
+
+function measureJsonBytes(value: unknown): number | null {
+  try {
+    const serialized = JSON.stringify(value)
+    if (typeof serialized !== 'string') return 0
+    return Buffer.byteLength(serialized, 'utf8')
+  } catch (error) {
+    console.error('[runImportMap] Failed to measure JSON body:', error)
+    return null
+  }
+}
+
+function assertBodySize(body: unknown) {
+  const bytes = measureJsonBytes(body)
+  if (bytes == null) {
+    throw new ClerkSyncHttpError(400, 'Invalid request body')
+  }
+  if (bytes > MAX_BODY_BYTES) {
+    console.error('[runImportMap] Payload too large:', bytes)
+    throw new ClerkSyncHttpError(413, 'Payload Too Large')
+  }
+}
+
+/** Truncate cell text and cap keys so a wide sheet still maps, without sending unbounded samples to Gemini. */
+function clampSampleRows(rows: unknown): unknown {
+  if (!Array.isArray(rows)) return rows
+  return rows.map((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row
+    const limited = Object.create(null) as Record<string, unknown>
+    for (const [key, value] of Object.entries(row)) {
+      if (Object.keys(limited).length >= MAX_ROW_KEYS) break
+      const header = key.slice(0, MAX_HEADER_CHARS)
+      if (!header || Object.prototype.hasOwnProperty.call(limited, header)) continue
+      limited[header] = typeof value === 'string' ? value.slice(0, MAX_CELL_CHARS) : value
+    }
+    return limited
+  })
+}
+
+function clampImportBody(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body
+  const record = body as Record<string, unknown>
+  if (!('sampleRows' in record)) return body
+  return { ...record, sampleRows: clampSampleRows(record.sampleRows) }
+}
+
+function pruneImportMapHits(now: number) {
+  for (const [userId, stamps] of importMapHits) {
+    const fresh = stamps.filter((stamp) => now - stamp < RATE_WINDOW_MS)
+    if (fresh.length === 0) importMapHits.delete(userId)
+    else if (fresh.length !== stamps.length) importMapHits.set(userId, fresh)
+  }
+}
+
+function assertImportMapRateLimit(userId: string) {
+  const now = Date.now()
+  pruneImportMapHits(now)
+  const recent = importMapHits.get(userId) ?? []
+  if (recent.length >= RATE_MAX_REQUESTS) {
+    throw new ClerkSyncHttpError(429, 'Too Many Requests')
+  }
+  recent.push(now)
+  importMapHits.set(userId, recent)
 }
 
 function stripCodeFence(text: string): string {
@@ -217,14 +292,14 @@ export async function runImportMap(opts: {
   body: unknown
   env: Record<string, string | undefined>
 }): Promise<ImportMapOk> {
-  await verifyClerkBearer(opts.authorizationHeader, opts.env)
+  const claims = await verifyClerkBearer(opts.authorizationHeader, opts.env)
+  assertImportMapRateLimit(claims.sub)
+  assertBodySize(opts.body)
 
-  const parsedBody = ImportMapBodySchema.safeParse(opts.body)
+  const parsedBody = ImportMapBodySchema.safeParse(clampImportBody(opts.body))
   if (!parsedBody.success) {
-    throw new ClerkSyncHttpError(
-      400,
-      parsedBody.error.issues[0]?.message ?? 'Invalid request body',
-    )
+    console.error('[runImportMap] Invalid request body:', parsedBody.error.issues)
+    throw new ClerkSyncHttpError(400, 'Invalid request body')
   }
 
   const { headers, sampleRows, appFields } = parsedBody.data
@@ -249,6 +324,7 @@ export async function runImportMap(opts: {
       model: 'gemini-3.5-flash',
       contents: prompt,
       config: {
+        abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
         responseMimeType: 'application/json',
         responseSchema,
       },

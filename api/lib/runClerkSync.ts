@@ -14,6 +14,11 @@ export type ClerkSyncOk = {
   orgWorkspaceId: string | null
 }
 
+function failSync(error: unknown): never {
+  console.error('[runClerkSync] Supabase request failed:', error)
+  throw new ClerkSyncHttpError(500, 'Sync failed')
+}
+
 export async function runClerkSync(opts: {
   authorizationHeader: string | string[] | undefined
   env: Record<string, string | undefined>
@@ -43,9 +48,7 @@ export async function runClerkSync(opts: {
     .select('id')
     .single()
 
-  if (upsertUser.error) {
-    throw new ClerkSyncHttpError(500, upsertUser.error.message)
-  }
+  if (upsertUser.error) failSync(upsertUser.error)
 
   const userId = upsertUser.data.id as string
 
@@ -59,9 +62,7 @@ export async function runClerkSync(opts: {
     .limit(1)
     .maybeSingle()
 
-  if (existingPersonal.error) {
-    throw new ClerkSyncHttpError(500, existingPersonal.error.message)
-  }
+  if (existingPersonal.error) failSync(existingPersonal.error)
 
   let personalWorkspaceId = existingPersonal.data?.id as string | undefined
 
@@ -87,15 +88,11 @@ export async function runClerkSync(opts: {
           .limit(1)
           .maybeSingle()
 
-        if (retry.error) {
-          throw new ClerkSyncHttpError(500, retry.error.message)
-        }
-        if (!retry.data?.id) {
-          throw new ClerkSyncHttpError(500, inserted.error.message)
-        }
+        if (retry.error) failSync(retry.error)
+        if (!retry.data?.id) failSync(inserted.error)
         personalWorkspaceId = retry.data.id as string
       } else {
-        throw new ClerkSyncHttpError(500, inserted.error.message)
+        failSync(inserted.error)
       }
     } else {
       personalWorkspaceId = inserted.data.id as string
@@ -111,9 +108,7 @@ export async function runClerkSync(opts: {
     { onConflict: 'workspace_id,user_id' },
   )
 
-  if (personalMember.error) {
-    throw new ClerkSyncHttpError(500, personalMember.error.message)
-  }
+  if (personalMember.error) failSync(personalMember.error)
 
   let orgWorkspaceId: string | null = null
   if (orgId) {
@@ -131,9 +126,7 @@ export async function runClerkSync(opts: {
       .select('id')
       .single()
 
-    if (orgWs.error) {
-      throw new ClerkSyncHttpError(500, orgWs.error.message)
-    }
+    if (orgWs.error) failSync(orgWs.error)
     orgWorkspaceId = orgWs.data.id as string
 
     const orgMember = await supabase.from('workspace_members').upsert(
@@ -145,9 +138,7 @@ export async function runClerkSync(opts: {
       { onConflict: 'workspace_id,user_id' },
     )
 
-    if (orgMember.error) {
-      throw new ClerkSyncHttpError(500, orgMember.error.message)
-    }
+    if (orgMember.error) failSync(orgMember.error)
   }
 
   return {

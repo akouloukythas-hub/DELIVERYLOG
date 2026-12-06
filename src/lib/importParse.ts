@@ -1,5 +1,6 @@
 import Papa, { type ParseResult } from 'papaparse'
-import * as XLSX from 'xlsx'
+
+type XlsxModule = typeof import('xlsx')
 
 export type ParsedRow = Record<string, string>
 
@@ -20,15 +21,17 @@ function pad2(n: number) {
 export function excelSerialToIsoDate(
   serial: number,
   date1904 = false,
+  xlsx?: XlsxModule,
 ): string | null {
-  if (!Number.isFinite(serial)) return null
-  const parsed = XLSX.SSF.parse_date_code(serial, { date1904 })
+  if (!Number.isFinite(serial) || !xlsx) return null
+  const parsed = xlsx.SSF.parse_date_code(serial, { date1904 })
   if (!parsed || !parsed.y || !parsed.m || !parsed.d) return null
   return `${parsed.y}-${pad2(parsed.m)}-${pad2(parsed.d)}`
 }
 
 function cellToString(
-  cell: XLSX.CellObject | undefined,
+  xlsx: XlsxModule,
+  cell: import('xlsx').CellObject | undefined,
   date1904: boolean,
 ): string {
   if (!cell) return ''
@@ -43,9 +46,9 @@ function cellToString(
 
   if (cell.t === 'n' && typeof cell.v === 'number') {
     const format = cell.z ? String(cell.z) : ''
-    if (format && XLSX.SSF.is_date(format)) {
+    if (format && xlsx.SSF.is_date(format)) {
       if (cell.v >= 1) {
-        return excelSerialToIsoDate(cell.v, date1904) ?? String(cell.v)
+        return excelSerialToIsoDate(cell.v, date1904, xlsx) ?? String(cell.v)
       }
       if (cell.w != null && String(cell.w).trim() !== '') {
         return String(cell.w).trim()
@@ -95,19 +98,19 @@ function findHeaderRowIndex(matrix: string[][]): number {
   return bestIdx
 }
 
-function firstNonEmptySheet(workbook: XLSX.WorkBook): XLSX.WorkSheet {
+function firstNonEmptySheet(xlsx: XlsxModule, workbook: import('xlsx').WorkBook): import('xlsx').WorkSheet {
   for (const name of workbook.SheetNames) {
     const sheet = workbook.Sheets[name]
     if (!sheet) continue
     const ref = sheet['!ref']
     if (!ref) continue
-    const range = XLSX.utils.decode_range(ref)
+    const range = xlsx.utils.decode_range(ref)
     const lastRow = Math.min(range.e.r, range.s.r + MAX_SHEET_ROWS - 1)
     const lastCol = Math.min(range.e.c, range.s.c + MAX_SHEET_COLS - 1)
     for (let r = range.s.r; r <= lastRow; r++) {
       for (let c = range.s.c; c <= lastCol; c++) {
-        const addr = XLSX.utils.encode_cell({ r, c })
-        const cell = sheet[addr] as XLSX.CellObject | undefined
+        const addr = xlsx.utils.encode_cell({ r, c })
+        const cell = sheet[addr] as import('xlsx').CellObject | undefined
         if (cell && cell.t !== 'e' && cell.v != null && String(cell.v).trim() !== '') {
           return sheet
         }
@@ -117,10 +120,14 @@ function firstNonEmptySheet(workbook: XLSX.WorkBook): XLSX.WorkSheet {
   throw new Error('No non-empty sheet found in workbook')
 }
 
-function sheetToMatrix(sheet: XLSX.WorkSheet, date1904: boolean): string[][] {
+function sheetToMatrix(
+  xlsx: XlsxModule,
+  sheet: import('xlsx').WorkSheet,
+  date1904: boolean,
+): string[][] {
   const ref = sheet['!ref']
   if (!ref) return []
-  const range = XLSX.utils.decode_range(ref)
+  const range = xlsx.utils.decode_range(ref)
   const lastRow = Math.min(range.e.r, range.s.r + MAX_SHEET_ROWS - 1)
   const lastCol = Math.min(range.e.c, range.s.c + MAX_SHEET_COLS - 1)
   const matrix: string[][] = []
@@ -128,8 +135,8 @@ function sheetToMatrix(sheet: XLSX.WorkSheet, date1904: boolean): string[][] {
   for (let r = range.s.r; r <= lastRow; r++) {
     const row: string[] = []
     for (let c = range.s.c; c <= lastCol; c++) {
-      const addr = XLSX.utils.encode_cell({ r, c })
-      row.push(cellToString(sheet[addr] as XLSX.CellObject | undefined, date1904))
+      const addr = xlsx.utils.encode_cell({ r, c })
+      row.push(cellToString(xlsx, sheet[addr] as import('xlsx').CellObject | undefined, date1904))
     }
     matrix.push(row)
   }
@@ -173,7 +180,8 @@ function rowsFromMatrix(headers: string[], lines: string[][]): ParsedRow[] {
   return rows
 }
 
-export function parseExcelArrayBuffer(buffer: ArrayBuffer): ParsedSpreadsheet {
+export async function parseExcelArrayBuffer(buffer: ArrayBuffer): Promise<ParsedSpreadsheet> {
+  const XLSX = await import('xlsx')
   const workbook = XLSX.read(buffer, {
     type: 'array',
     cellDates: false,
@@ -181,8 +189,8 @@ export function parseExcelArrayBuffer(buffer: ArrayBuffer): ParsedSpreadsheet {
     raw: true,
   })
   const date1904 = Boolean(workbook.Workbook?.WBProps?.date1904)
-  const sheet = firstNonEmptySheet(workbook)
-  const matrix = trimTrailingEmptyColumns(sheetToMatrix(sheet, date1904))
+  const sheet = firstNonEmptySheet(XLSX, workbook)
+  const matrix = trimTrailingEmptyColumns(sheetToMatrix(XLSX, sheet, date1904))
   if (matrix.length === 0) {
     throw new Error('Excel sheet is empty')
   }
@@ -200,6 +208,7 @@ export function parseCsvText(text: string): Promise<ParsedSpreadsheet> {
     Papa.parse<string[]>(source, {
       header: false,
       skipEmptyLines: 'greedy',
+      preview: MAX_SHEET_ROWS,
       complete: (result: ParseResult<string[]>) => {
         if (result.errors?.length) {
           const first = result.errors[0]
@@ -237,7 +246,7 @@ export async function parseImportFile(file: File): Promise<ParsedSpreadsheet> {
   }
   if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
     const buffer = await file.arrayBuffer()
-    return parseExcelArrayBuffer(buffer)
+    return await parseExcelArrayBuffer(buffer)
   }
   throw new Error('Unsupported file type. Use .csv, .xlsx, or .xls.')
 }

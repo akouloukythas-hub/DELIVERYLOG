@@ -13,6 +13,8 @@ export type WorkEntriesFilter = {
 
 const PAGE_SIZE = 1000
 const MAX_ROWS = 20000
+const WORK_ENTRY_COLUMNS =
+  'id,workspace_id,user_id,date,platform,daily_wage,tips,hours,km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost,created_at,updated_at'
 
 export function useWorkEntries(filter: WorkEntriesFilter = {}) {
   const supabase = useSupabase()
@@ -35,7 +37,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
       for (;;) {
         let q = supabase
           .from('work_entries')
-          .select('*')
+          .select(WORK_ENTRY_COLUMNS)
           .eq('workspace_id', workspaceId!)
 
         if (start) q = q.gte('date', start)
@@ -66,7 +68,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
       const { data, error } = await supabase
         .from('work_entries')
         .insert(entry)
-        .select('*')
+        .select(WORK_ENTRY_COLUMNS)
         .single<WorkEntryRow>()
       if (error) throw new Error(error.message)
       return data
@@ -82,7 +84,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
         .from('work_entries')
         .update(args.patch)
         .eq('id', args.id)
-        .select('*')
+        .select(WORK_ENTRY_COLUMNS)
         .single<WorkEntryRow>()
       if (error) throw new Error(error.message)
       return data

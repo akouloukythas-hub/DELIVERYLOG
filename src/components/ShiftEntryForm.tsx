@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Briefcase, Check, Confetti, Moon, Plus, X } from '@phosphor-icons/react'
 import { format, parseISO } from 'date-fns'
@@ -40,22 +40,43 @@ function hasExtraExpenses(draft: EntryDraft) {
   )
 }
 
-function useCachedAverageHourly() {
-  const queryClient = useQueryClient()
-  const snapshots = queryClient.getQueriesData<WorkEntryRow[]>({ queryKey: ['work_entries'] })
-  const rows = new Map<string, WorkEntryRow>()
-  for (const [, page] of snapshots) {
-    if (!page) continue
-    for (const row of page) rows.set(row.id, row)
-  }
-  if (rows.size === 0) return null
+function averageHourlyFromCache(rows: Iterable<WorkEntryRow>) {
   let net = 0
   let hours = 0
-  for (const row of rows.values()) {
+  let count = 0
+  for (const row of rows) {
+    count += 1
     net += entryNet(row)
     hours += asNumber(row.hours)
   }
-  return hours > 0 ? net / hours : null
+  if (count === 0 || !(hours > 0)) return null
+  return net / hours
+}
+
+function useCachedAverageHourly() {
+  const queryClient = useQueryClient()
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] !== 'work_entries') return
+      if (event.type !== 'added' && event.type !== 'removed' && event.type !== 'updated') return
+      if (event.type === 'updated' && event.action.type === 'setState' && !('data' in event.action.state)) {
+        return
+      }
+      setRevision((current) => current + 1)
+    })
+  }, [queryClient])
+
+  return useMemo(() => {
+    const snapshots = queryClient.getQueriesData<WorkEntryRow[]>({ queryKey: ['work_entries'] })
+    const rows = new Map<string, WorkEntryRow>()
+    for (const [, page] of snapshots) {
+      if (!page) continue
+      for (const row of page) rows.set(row.id, row)
+    }
+    return averageHourlyFromCache(rows.values())
+  }, [queryClient, revision])
 }
 
 function LiveShiftPreview({ draft }: { draft: EntryDraft }) {

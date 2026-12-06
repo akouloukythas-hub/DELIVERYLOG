@@ -54,6 +54,15 @@ function parseAuthorizedParties(
   return parties.length > 0 ? parties : undefined
 }
 
+function isProductionRuntime(env: Record<string, string | undefined>): boolean {
+  return (
+    env.NODE_ENV === 'production' ||
+    env.VERCEL_ENV === 'production' ||
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'production'
+  )
+}
+
 /**
  * Extract a single Bearer token (RFC 6750).
  * Rejects multiple Authorization header values.
@@ -222,10 +231,10 @@ async function verifyClerkToken(
 ): Promise<ClerkClaims> {
   let verified: unknown
   try {
-    verified = await verifyToken(token, {
-      secretKey,
-      ...(authorizedParties ? { authorizedParties } : {}),
-    })
+    verified = await verifyToken(
+      token,
+      authorizedParties ? { secretKey, authorizedParties } : { secretKey },
+    )
   } catch (e) {
     throwClassifiedVerifyError(e)
   }
@@ -241,6 +250,10 @@ export async function verifyClerkBearer(
 
   const secretKey = requireEnv(env, 'CLERK_SECRET_KEY')
   const authorizedParties = parseAuthorizedParties(env)
+  if (isProductionRuntime(env) && !authorizedParties) {
+    console.error('[verifyClerkBearer] CLERK_AUTHORIZED_PARTIES is required in production')
+    throw new ClerkSyncHttpError(500, 'Server misconfigured')
+  }
   return verifyClerkToken(token, secretKey, authorizedParties)
 }
 

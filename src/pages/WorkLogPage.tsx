@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
@@ -6,7 +6,10 @@ import { ShiftEntryForm } from '../components/ShiftEntryForm'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
 import { useShiftEntryForm } from '../hooks/useShiftEntryForm'
 import { cn } from '../lib/utils'
-import { ImportPage } from './ImportPage'
+
+const ImportPage = lazy(() =>
+  import('./ImportPage').then((module) => ({ default: module.ImportPage })),
+)
 
 const ENTRY_TABS = [
   { id: 'manual', label: 'Χειροκίνητη' },
@@ -99,7 +102,17 @@ export function WorkLogPage() {
         </div>
       </div>
       {importTab ? (
-        <ImportPage embedded />
+        <Suspense
+          fallback={
+            <div
+              className="app-card h-40 animate-pulse bg-[var(--bg-subtle)]"
+              role="status"
+              aria-label="Φόρτωση"
+            />
+          }
+        >
+          <ImportPage embedded />
+        </Suspense>
       ) : (
         <div className="mx-auto max-w-2xl">
           {bootstrapError ? (
