@@ -200,7 +200,7 @@ function DeskField({
             if (numeric) field.onValueChange(next)
             else onChange(next)
           }}
-          className={`w-full min-w-0 bg-transparent py-2 text-sm text-[var(--text-primary)] tabular-nums outline-none placeholder:text-[var(--text-muted)] ${inputMode === 'text' ? 'text-left' : 'text-right'}`}
+          className={`w-full min-w-0 bg-transparent py-2 text-base text-[var(--text-primary)] tabular-nums outline-none placeholder:text-[var(--text-muted)] md:text-sm ${inputMode === 'text' ? 'text-left' : 'text-right'}`}
         />
         {suffix ? <span className="shrink-0 text-xs text-[var(--text-muted)]">{suffix}</span> : null}
       </span>
@@ -314,7 +314,7 @@ function PillInput({
           if (numeric) field.onValueChange(next)
           else onChange(next)
         }}
-        className="w-20 min-w-0 bg-transparent text-right text-sm text-[var(--text-primary)] tabular-nums outline-none placeholder:text-[var(--text-muted)]"
+        className="w-24 min-w-0 bg-transparent text-right text-base text-[var(--text-primary)] tabular-nums outline-none placeholder:text-[var(--text-muted)]"
       />
       {suffix ? <span className="text-xs text-[var(--text-muted)]">{suffix}</span> : null}
     </span>

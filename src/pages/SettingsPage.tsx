@@ -93,7 +93,7 @@ export function SettingsPage() {
                 setDirty(true)
                 setDraft((current) => ({ ...current, [key]: event.target.value }))
               }}
-              className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] tabular-nums ring-1 ring-[var(--border-default)]"
+              className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-base text-[var(--text-primary)] tabular-nums ring-1 ring-[var(--border-default)] md:text-sm"
             />
           </label>
         ))}
@@ -106,7 +106,7 @@ export function SettingsPage() {
               setDraft((current) => ({ ...current, default_platform: event.target.value }))
             }}
             placeholder="Wolt"
-            className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-default)] placeholder:text-[var(--text-muted)]"
+            className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-base text-[var(--text-primary)] ring-1 ring-[var(--border-default)] placeholder:text-[var(--text-muted)] md:text-sm"
           />
         </label>
         <div className="flex justify-end">

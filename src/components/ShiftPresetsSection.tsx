@@ -211,7 +211,7 @@ export function ShiftPresetsSection() {
             <input
               value={editor.name}
               onChange={(event) => setEditor((current) => (current ? { ...current, name: event.target.value } : current))}
-              className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
+              className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-base text-[var(--text-primary)] ring-1 ring-[var(--border-default)] md:text-sm"
             />
           </label>
           <div className="grid gap-3">

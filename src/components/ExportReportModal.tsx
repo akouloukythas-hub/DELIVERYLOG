@@ -233,7 +233,7 @@ function ExportReportModalBody({ onClose }: { onClose: () => void }) {
               aria-label="Μήνας"
               value={monthIndex}
               onChange={(event) => setMonthIndex(Number(event.target.value))}
-              className="min-h-11 rounded-xl bg-[var(--bg-subtle)] px-3 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
+              className="min-h-11 rounded-xl bg-[var(--bg-subtle)] px-3 text-base text-[var(--text-primary)] ring-1 ring-[var(--border-default)] md:text-sm"
             >
               {GREEK_MONTHS.map((name, index) => (
                 <option key={name} value={index}>
@@ -245,7 +245,7 @@ function ExportReportModalBody({ onClose }: { onClose: () => void }) {
               aria-label="Έτος"
               value={year}
               onChange={(event) => setYear(Number(event.target.value))}
-              className="min-h-11 rounded-xl bg-[var(--bg-subtle)] px-3 text-sm tabular-nums text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
+              className="min-h-11 rounded-xl bg-[var(--bg-subtle)] px-3 text-base tabular-nums text-[var(--text-primary)] ring-1 ring-[var(--border-default)] md:text-sm"
             >
               {years.map((y) => (
                 <option key={y} value={y}>

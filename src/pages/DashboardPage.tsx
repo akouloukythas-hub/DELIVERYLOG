@@ -936,7 +936,7 @@ function MobilePeriodPill({
                   setDraft((current) => ({ ...current, from: event.target.value }))
                   setDraftError(null)
                 }}
-                className="h-9 rounded-full bg-white/10 px-3 text-sm text-white tabular-nums scheme-dark"
+                className="h-9 rounded-full bg-white/10 px-3 text-base text-white tabular-nums scheme-dark md:text-sm"
               />
             </label>
             <label className="flex items-center gap-1.5 text-xs">
@@ -949,7 +949,7 @@ function MobilePeriodPill({
                   setDraft((current) => ({ ...current, to: event.target.value }))
                   setDraftError(null)
                 }}
-                className="h-9 rounded-full bg-white/10 px-3 text-sm text-white tabular-nums scheme-dark"
+                className="h-9 rounded-full bg-white/10 px-3 text-base text-white tabular-nums scheme-dark md:text-sm"
               />
             </label>
             <button

@@ -222,7 +222,7 @@ export function HistoryPage() {
                     value={platform}
                     onChange={(event) => setPlatform(event.target.value)}
                     placeholder="Wolt, efood…"
-                    className="min-h-11 bg-[var(--bg-subtle)] px-3 py-2 text-sm font-normal text-[var(--text-primary)] outline-none ring-1 ring-[var(--border-default)] placeholder:text-[var(--text-muted)]"
+                    className="min-h-11 bg-[var(--bg-subtle)] px-3 py-2 text-base font-normal text-[var(--text-primary)] outline-none ring-1 ring-[var(--border-default)] placeholder:text-[var(--text-muted)] md:text-sm"
                     style={{ borderRadius: 8 }}
                   />
                 </label>
@@ -579,7 +579,7 @@ function HistoryMobilePill({
             onChange={(event) => setDraftPlatform(event.target.value)}
             placeholder="Wolt, efood…"
             aria-label="Πλατφόρμα"
-            className="h-9 w-40 rounded-full bg-white/10 px-3 text-sm text-white outline-none placeholder:text-white/50"
+            className="h-9 w-40 rounded-full bg-white/10 px-3 text-base text-white outline-none placeholder:text-white/50 md:text-sm"
           />
           <button
             type="button"
