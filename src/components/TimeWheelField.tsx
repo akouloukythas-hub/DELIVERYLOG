@@ -3,21 +3,45 @@ import { Clock } from '@phosphor-icons/react'
 import { CylinderWheel } from './CylinderWheel'
 import { formatClock } from '../lib/shiftDuration'
 
-const HOURS = Array.from({ length: 24 }, (_, hour) => {
-  const value = String(hour).padStart(2, '0')
-  return { value, label: value }
-})
+const ROW = 32
+
+const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((hour) => ({
+  value: String(hour),
+  label: String(hour),
+}))
 
 const MINUTES = Array.from({ length: 60 }, (_, minute) => {
   const value = String(minute).padStart(2, '0')
   return { value, label: value }
 })
 
-function parts(value: string) {
+const PERIODS = [
+  { value: 'AM', label: 'AM' },
+  { value: 'PM', label: 'PM' },
+] as const
+
+type Period = (typeof PERIODS)[number]['value']
+
+function readTime(value: string) {
   const clock = formatClock(value)
-  if (!clock) return { hour: '07', minute: '00', shown: '' }
-  const [hour = '07', minute = '00'] = clock.split(':')
-  return { hour, minute, shown: clock }
+  if (!clock) return { hour: '7', minute: '00', period: 'AM' as Period, shown: '' }
+  const [hh = '0', minute = '00'] = clock.split(':')
+  const hour24 = Number(hh)
+  const period: Period = hour24 >= 12 ? 'PM' : 'AM'
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12
+  return {
+    hour: String(hour12),
+    minute,
+    period,
+    shown: `${hour12} ${minute} ${period}`,
+  }
+}
+
+function to24(hour: string, minute: string, period: Period) {
+  let hour24 = Number(hour)
+  if (period === 'AM') hour24 = hour24 === 12 ? 0 : hour24
+  else hour24 = hour24 === 12 ? 12 : hour24 + 12
+  return `${String(hour24).padStart(2, '0')}:${minute}`
 }
 
 export function TimeWheelField({
@@ -30,10 +54,11 @@ export function TimeWheelField({
   onChange: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const { hour, minute, shown } = parts(value)
+  const { hour, minute, period, shown } = readTime(value)
 
-  function commit(nextHour: string, nextMinute: string) {
-    onChange(`${nextHour}:${nextMinute}`)
+  function commit(nextHour: string, nextMinute: string, nextPeriod: Period, close: boolean) {
+    onChange(to24(nextHour, nextMinute, nextPeriod))
+    if (close) setOpen(false)
   }
 
   return (
@@ -49,29 +74,43 @@ export function TimeWheelField({
         <Clock weight="regular" size={16} className="text-[var(--text-muted)]" aria-hidden />
       </button>
       {open ? (
-        <div className="overflow-hidden rounded-xl bg-[var(--bg-surface)] shadow-[var(--shadow)]">
-          <div className="grid grid-cols-2 px-3 pt-2 text-center text-xs font-medium text-[var(--text-secondary)]">
-            <span>Ώρες</span>
-            <span>Λεπτά</span>
-          </div>
-          <div className="relative grid grid-cols-2">
-            <CylinderWheel
-              items={HOURS}
-              value={hour}
-              ariaLabel={`${label}, ώρες`}
-              onChange={(nextHour) => commit(nextHour, minute)}
-              onPick={(nextHour) => commit(nextHour, minute)}
-            />
-            <CylinderWheel
-              items={MINUTES}
-              value={minute}
-              ariaLabel={`${label}, λεπτά`}
-              onChange={(nextMinute) => commit(hour, nextMinute)}
-              onPick={(nextMinute) => commit(hour, nextMinute)}
-            />
-            <span className="pointer-events-none absolute top-1/2 left-1/2 z-20 -translate-x-1/2 -translate-y-1/2 text-sm font-medium text-[var(--text-primary)]">
-              :
-            </span>
+        <div className="relative overflow-hidden rounded-2xl bg-[var(--bg-surface)] px-2 shadow-[var(--shadow)]">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-2 top-1/2 z-0 -translate-y-1/2 bg-[var(--bg-subtle)] ring-1 ring-[var(--border-default)]"
+            style={{ height: ROW, borderRadius: 10 }}
+          />
+          <div className="relative z-10 mx-auto grid w-fit grid-cols-[2.25rem_2.25rem_2.75rem]">
+              <CylinderWheel
+                items={HOURS}
+                value={hour}
+                row={ROW}
+                showBand={false}
+                notchRows={1}
+                ariaLabel={`${label}, ώρες`}
+                onChange={(nextHour) => commit(nextHour, minute, period, false)}
+                onPick={(nextHour) => commit(nextHour, minute, period, true)}
+              />
+              <CylinderWheel
+                items={MINUTES}
+                value={minute}
+                row={ROW}
+                showBand={false}
+                notchRows={1}
+                ariaLabel={`${label}, λεπτά`}
+                onChange={(nextMinute) => commit(hour, nextMinute, period, false)}
+                onPick={(nextMinute) => commit(hour, nextMinute, period, true)}
+              />
+              <CylinderWheel
+                items={[...PERIODS]}
+                value={period}
+                row={ROW}
+                showBand={false}
+                notchRows={1}
+                ariaLabel={`${label}, AM ή PM`}
+                onChange={(nextPeriod) => commit(hour, minute, nextPeriod as Period, false)}
+                onPick={(nextPeriod) => commit(hour, minute, nextPeriod as Period, true)}
+              />
           </div>
         </div>
       ) : null}
