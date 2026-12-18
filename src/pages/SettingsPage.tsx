@@ -55,7 +55,7 @@ export function SettingsPage() {
   }
 
   return (
-    <section className="space-y-4">
+    <section className="mx-auto w-full max-w-xl space-y-4">
       {query.isError ? (
         <QueryErrorBanner
           title="Δεν φορτώθηκαν οι ρυθμίσεις"
@@ -63,7 +63,7 @@ export function SettingsPage() {
         />
       ) : null}
       <form
-        className="app-card corner-shell grid max-w-xl gap-4 p-5"
+        className="app-card corner-shell grid gap-4 p-5"
         onSubmit={(event) => {
           event.preventDefault()
           void save()

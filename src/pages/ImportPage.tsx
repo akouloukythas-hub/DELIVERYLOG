@@ -605,7 +605,7 @@ export function ImportPage({ embedded = false }: { embedded?: boolean } = {}) {
           : null
 
   return (
-    <section className="space-y-6">
+    <section className={embedded ? 'space-y-4' : 'space-y-6'}>
       {embedded ? null : (
         <header className="app-card p-5">
           <div className="text-xs font-medium uppercase tracking-[0.22em] text-[var(--brand)]">
@@ -637,8 +637,8 @@ export function ImportPage({ embedded = false }: { embedded?: boolean } = {}) {
       </div>
 
       <div className="app-card corner-shell p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
             <div className="text-sm font-medium">1) Upload CSV or Excel</div>
             <p className="mt-1 text-sm text-[var(--muted)]">
               Accepts <code>.csv</code>, <code>.xlsx</code>, <code>.xls</code>.
@@ -648,12 +648,12 @@ export function ImportPage({ embedded = false }: { embedded?: boolean } = {}) {
           <a
             href="data:text/csv;charset=utf-8,date,platform,daily_wage,tips,hours,km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost%0A2026-05-08,Wolt,45,8,6,82,18,4.6,1.85,0,5"
             download="worktrack-template.csv"
-            className="btn-secondary px-3 py-2 text-sm text-[var(--muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="btn-secondary w-fit shrink-0 px-3 py-2 text-sm text-[var(--muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             Download template
           </a>
         </div>
-        <label className="mt-5 grid cursor-pointer place-items-center rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-subtle)] p-8 text-center transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)]">
+        <label className="mt-5 flex min-h-48 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-subtle)] p-8 text-center transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)] sm:min-h-64">
           <input
             ref={fileInputRef}
             type="file"

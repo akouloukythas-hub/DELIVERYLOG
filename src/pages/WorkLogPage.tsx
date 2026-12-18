@@ -96,48 +96,50 @@ export function WorkLogPage() {
           })}
         </div>
       </div>
-      {importTab ? (
-        <Suspense
-          fallback={
-            <div
-              className="app-card h-40 animate-pulse bg-[var(--bg-subtle)]"
-              role="status"
-              aria-label="Φόρτωση"
+      <div className="mx-auto w-full max-w-2xl">
+        {importTab ? (
+          <Suspense
+            fallback={
+              <div
+                className="app-card h-40 animate-pulse bg-[var(--bg-subtle)]"
+                role="status"
+                aria-label="Φόρτωση"
+              />
+            }
+          >
+            <ImportPage embedded />
+          </Suspense>
+        ) : (
+          <>
+            {bootstrapError ? (
+              <QueryErrorBanner title="Δεν φορτώθηκε η καταχώρηση" message={bootstrapError} />
+            ) : null}
+            {workspaceNotReady ? (
+              <QueryErrorBanner
+                title="Ο λογαριασμός δεν είναι έτοιμος"
+                message="Δεν βρέθηκε workspace. Ολοκλήρωσε / κάνε Retry στο Account sync και ξαναφόρτωσε."
+              />
+            ) : null}
+            <ShiftEntryForm
+              editing={false}
+              draft={form.draft}
+              dayKind={form.dayKind}
+              wageTouched={form.wageTouched}
+              settings={form.settings}
+              saving={form.saving}
+              fuelPriceRequest={form.fuelPriceRequest}
+              onClose={() => navigate('/dashboard')}
+              onSave={() => void save()}
+              onShiftMode={form.onShiftMode}
+              onDayKind={form.selectDayKind}
+              onHoliday={(holiday) => form.selectDayKind(holiday ? 'holiday' : 'normal')}
+              onChange={form.updateDraft}
+              onApplyPreset={form.applyPreset}
+              onClearPreset={form.clearPreset}
             />
-          }
-        >
-          <ImportPage embedded />
-        </Suspense>
-      ) : (
-        <div className="mx-auto max-w-2xl">
-          {bootstrapError ? (
-            <QueryErrorBanner title="Δεν φορτώθηκε η καταχώρηση" message={bootstrapError} />
-          ) : null}
-          {workspaceNotReady ? (
-            <QueryErrorBanner
-              title="Ο λογαριασμός δεν είναι έτοιμος"
-              message="Δεν βρέθηκε workspace. Ολοκλήρωσε / κάνε Retry στο Account sync και ξαναφόρτωσε."
-            />
-          ) : null}
-          <ShiftEntryForm
-            editing={false}
-            draft={form.draft}
-            dayKind={form.dayKind}
-            wageTouched={form.wageTouched}
-            settings={form.settings}
-            saving={form.saving}
-            fuelPriceRequest={form.fuelPriceRequest}
-            onClose={() => navigate('/dashboard')}
-            onSave={() => void save()}
-            onShiftMode={form.onShiftMode}
-            onDayKind={form.selectDayKind}
-            onHoliday={(holiday) => form.selectDayKind(holiday ? 'holiday' : 'normal')}
-            onChange={form.updateDraft}
-            onApplyPreset={form.applyPreset}
-            onClearPreset={form.clearPreset}
-          />
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </section>
   )
 }

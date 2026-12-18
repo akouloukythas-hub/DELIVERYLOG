@@ -98,7 +98,7 @@ export function ShiftPresetsSection() {
   }
 
   return (
-    <section id="shift-presets" className="app-card max-w-xl scroll-mt-24 space-y-4 p-5">
+    <section id="shift-presets" className="app-card w-full scroll-mt-24 space-y-4 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold leading-[1.3]">Προαποθηκευμένες Βάρδιες</h2>
