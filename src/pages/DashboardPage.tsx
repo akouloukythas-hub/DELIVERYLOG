@@ -53,6 +53,7 @@ import {
   type ResolvedDashboardPeriod,
 } from '../lib/dashboardPeriod'
 import { asNumber } from '../lib/number'
+import { isOffEntry } from '../lib/workEntry'
 import type { WorkEntryRow } from '../lib/types'
 
 const PERIODS: { id: DashboardPeriod; label: string }[] = [
@@ -195,31 +196,16 @@ function seasonalSeries(entries: WorkEntryRow[], startDate: string, endDate: str
   })
 }
 
-function percentText(value: number, total: number) {
-  if (!(total > 0)) return '0%'
-  return `${new Intl.NumberFormat('el-GR', { maximumFractionDigits: 1 }).format((value / total) * 100)}%`
-}
-
-function seriesTotals(rows: Array<Record<string, unknown>>, keys: string[]) {
-  return Object.fromEntries(
-    keys.map((key) => [key, rows.reduce((sum, row) => sum + asNumber(row[key]), 0)]),
-  )
-}
-
 function ChartTooltip({
   active,
   payload,
   label,
   formatValue,
-  totals,
-  share,
 }: {
   active?: boolean
   payload?: ReadonlyArray<{ name?: unknown; value?: unknown; dataKey?: unknown; color?: string }>
   label?: unknown
   formatValue: (value: number, name: string) => string
-  totals: Record<string, number>
-  share: 'point' | 'series'
 }) {
   if (!active || !payload?.length) return null
   const rows = payload.map((item) => ({
@@ -228,25 +214,18 @@ function ChartTooltip({
     key: String(item.dataKey ?? ''),
     color: item.color,
   }))
-  const pointTotal = rows.reduce((sum, row) => sum + row.value, 0)
   return (
     <div style={TOOLTIP_STYLE} className="px-3 py-2">
       <div className="mb-1 text-xs text-[var(--text-muted)]">{String(label ?? '')}</div>
-      {rows.map((row) => {
-        const total = share === 'point' ? pointTotal : (totals[row.key] ?? 0)
-        return (
-          <div key={row.key || row.name} className="flex items-center justify-between gap-4 text-sm">
-            <span className="flex items-center gap-1.5">
-              <span className="size-1.5 rounded-full" style={{ background: row.color }} />
-              {row.name}
-            </span>
-            <span className="tabular-nums">
-              {formatValue(row.value, row.name)}
-              <span className="text-[var(--text-muted)]"> · {percentText(row.value, total)}</span>
-            </span>
-          </div>
-        )
-      })}
+      {rows.map((row) => (
+        <div key={row.key || row.name} className="flex items-center justify-between gap-4 text-sm">
+          <span className="flex items-center gap-1.5">
+            <span className="size-1.5 rounded-full" style={{ background: row.color }} />
+            {row.name}
+          </span>
+          <span className="tabular-nums">{formatValue(row.value, row.name)}</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -376,6 +355,10 @@ export function DashboardPage() {
   const entriesQuery = analytics.query
 
   const entries = analytics.entries
+  const workingEntries = useMemo(
+    () => entries.filter((entry) => !isOffEntry(entry)),
+    [entries],
+  )
 
   const customError =
     period !== 'custom'
@@ -411,29 +394,22 @@ export function DashboardPage() {
   const grain = useMemo(() => chartGrain(committedPeriod), [committedPeriod])
 
   const flowSeries = useMemo(
-    () => timeSeries(entries, grain, committedPeriod.startDate, committedPeriod.endDate),
-    [entries, grain, committedPeriod.startDate, committedPeriod.endDate],
+    () => timeSeries(workingEntries, grain, committedPeriod.startDate, committedPeriod.endDate),
+    [workingEntries, grain, committedPeriod.startDate, committedPeriod.endDate],
   )
   const daily = useMemo(
-    () => dailyPerformance(entries, committedPeriod.startDate, committedPeriod.endDate),
-    [entries, committedPeriod.startDate, committedPeriod.endDate],
+    () => dailyPerformance(workingEntries, committedPeriod.startDate, committedPeriod.endDate),
+    [workingEntries, committedPeriod.startDate, committedPeriod.endDate],
   )
   const months = useMemo(
-    () => seasonalSeries(entries, committedPeriod.startDate, committedPeriod.endDate),
-    [entries, committedPeriod.startDate, committedPeriod.endDate],
+    () => seasonalSeries(workingEntries, committedPeriod.startDate, committedPeriod.endDate),
+    [workingEntries, committedPeriod.startDate, committedPeriod.endDate],
   )
   const seasonalByDay =
     differenceInCalendarDays(parseISO(committedPeriod.endDate), parseISO(committedPeriod.startDate)) + 1 <= 62
-  const flowTotals = useMemo(() => seriesTotals(flowSeries, ['revenue', 'fuel']), [flowSeries])
-  const dailyTotals = useMemo(() => seriesTotals(daily, ['hourly']), [daily])
-  const seasonalTotals = useMemo(() => seriesTotals(months, ['hourly', 'ordersPerHour']), [months])
-  const consumptionTotals = useMemo(
-    () => seriesTotals(flowSeries, ['litersPer100', 'eurPer100']),
-    [flowSeries],
-  )
 
   const isLoading = entriesQuery.isLoading
-  const isEmpty = entries.length === 0
+  const isEmpty = workingEntries.length === 0
   const deltaPending = isLoading || previousAnalytics.query.isLoading
   const canCompare = previousPeriod != null
 
@@ -442,19 +418,17 @@ export function DashboardPage() {
     return percentDelta(current, previous)
   }
 
-  const periodControls = (
-    <PeriodControls
-      period={period}
-      customRange={customRange}
-      customError={customError}
-      onPeriod={setPeriod}
-      onRange={setCustomRange}
-    />
-  )
-
   useEffect(() => {
     setChrome({
-      extra: periodControls,
+      extra: (
+        <PeriodControls
+          period={period}
+          customRange={customRange}
+          customError={customError}
+          onPeriod={setPeriod}
+          onRange={setCustomRange}
+        />
+      ),
       actions: (
         <Link
           to="/work-log"
@@ -563,8 +537,6 @@ export function DashboardPage() {
                     payload={props.payload}
                     label={props.label}
                     formatValue={(value) => money(value)}
-                    totals={flowTotals}
-                    share="point"
                   />
                 )}
               />
@@ -613,8 +585,6 @@ export function DashboardPage() {
                     payload={props.payload}
                     label={props.label}
                     formatValue={(value) => `${money(value)}/h`}
-                    totals={dailyTotals}
-                    share="series"
                   />
                 )}
               />
@@ -654,8 +624,6 @@ export function DashboardPage() {
                     formatValue={(value, name) =>
                       name === 'Παραγγελίες/ώρα' ? num(value) : `${money(value)}/h`
                     }
-                    totals={seasonalTotals}
-                    share="series"
                   />
                 )}
               />
@@ -705,8 +673,6 @@ export function DashboardPage() {
                     payload={props.payload}
                     label={props.label}
                     formatValue={(value, name) => (name === 'L/100km' ? `${num(value)} L` : money(value))}
-                    totals={consumptionTotals}
-                    share="series"
                   />
                 )}
               />

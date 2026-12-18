@@ -24,7 +24,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(200).json(result)
   } catch (e) {
     if (isClerkSyncHttpError(e)) {
-      res.status(e.status).json({ error: e.message })
+      const publicMessage =
+        e.status === 500 &&
+        e.message !== 'Server misconfigured' &&
+        e.message !== 'Import map failed'
+          ? 'Import map failed'
+          : e.message
+      if (publicMessage !== e.message) {
+        console.error('[api/import-map] Hidden server error:', e)
+      }
+      res.status(e.status).json({ error: publicMessage })
       return
     }
 

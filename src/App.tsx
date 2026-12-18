@@ -5,6 +5,7 @@ import { AuthGate } from './components/AuthGate'
 import { ClearQueryCacheOnAuthChange } from './components/ClearQueryCacheOnAuthChange'
 import { FirstLoginSync } from './components/FirstLoginSync'
 import { PageChromeProvider } from './components/PageChrome'
+import { SupabaseProvider } from './components/SupabaseProvider'
 import { ThemeProvider } from './components/ThemeProvider'
 
 const DashboardPage = lazy(() =>
@@ -33,25 +34,27 @@ function PageFallback() {
 export default function App() {
   return (
     <ThemeProvider>
-      <PageChromeProvider>
-        <AppShell>
-          <ClearQueryCacheOnAuthChange />
-          <AuthGate>
-            <FirstLoginSync />
-            <Suspense fallback={<PageFallback />}>
-              <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/work-log" element={<WorkLogPage />} />
-                <Route path="/history" element={<HistoryPage />} />
-                <Route path="/import" element={<Navigate to="/work-log?tab=import" replace />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
-              </Routes>
-            </Suspense>
-          </AuthGate>
-        </AppShell>
-      </PageChromeProvider>
+      <SupabaseProvider>
+        <PageChromeProvider>
+          <AppShell>
+            <ClearQueryCacheOnAuthChange />
+            <AuthGate>
+              <FirstLoginSync />
+              <Suspense fallback={<PageFallback />}>
+                <Routes>
+                  <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/work-log" element={<WorkLogPage />} />
+                  <Route path="/history" element={<HistoryPage />} />
+                  <Route path="/import" element={<Navigate to="/work-log?tab=import" replace />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Routes>
+              </Suspense>
+            </AuthGate>
+          </AppShell>
+        </PageChromeProvider>
+      </SupabaseProvider>
     </ThemeProvider>
   )
 }

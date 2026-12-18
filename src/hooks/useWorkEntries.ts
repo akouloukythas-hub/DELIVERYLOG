@@ -2,6 +2,7 @@ import { useAuth } from '@clerk/clerk-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSupabase } from './useSupabase'
 import { useActiveWorkspaceId } from './useActiveWorkspaceId'
+import { asNumber } from '../lib/number'
 import type { WorkEntryRow } from '../lib/types'
 
 export type WorkEntriesFilter = {
@@ -22,6 +23,47 @@ function toCodedError(error: { message: string; code?: string }): CodedError {
   const err: CodedError = new Error(error.message)
   if (error.code) err.code = error.code
   return err
+}
+
+type RawWorkEntryRow = Omit<
+  WorkEntryRow,
+  | 'daily_wage'
+  | 'tips'
+  | 'hours'
+  | 'km'
+  | 'liters_per_100km'
+  | 'orders'
+  | 'fuel_liters'
+  | 'fuel_price_per_liter'
+  | 'service_cost'
+  | 'fixed_cost'
+> & {
+  daily_wage: unknown
+  tips: unknown
+  hours: unknown
+  km: unknown
+  liters_per_100km: unknown
+  orders: unknown
+  fuel_liters: unknown
+  fuel_price_per_liter: unknown
+  service_cost: unknown
+  fixed_cost: unknown
+}
+
+function mapWorkEntry(row: RawWorkEntryRow): WorkEntryRow {
+  return {
+    ...row,
+    daily_wage: asNumber(row.daily_wage),
+    tips: asNumber(row.tips),
+    hours: asNumber(row.hours),
+    km: asNumber(row.km),
+    liters_per_100km: asNumber(row.liters_per_100km),
+    orders: asNumber(row.orders),
+    fuel_liters: asNumber(row.fuel_liters),
+    fuel_price_per_liter: asNumber(row.fuel_price_per_liter),
+    service_cost: asNumber(row.service_cost),
+    fixed_cost: asNumber(row.fixed_cost),
+  }
 }
 
 export function useWorkEntries(filter: WorkEntriesFilter = {}) {
@@ -58,7 +100,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
           .range(from, from + PAGE_SIZE - 1)
 
         if (error) throw new Error(error.message)
-        const page = (data ?? []) as WorkEntryRow[]
+        const page = ((data ?? []) as RawWorkEntryRow[]).map(mapWorkEntry)
         const fresh = page.filter((row) => !seen.has(row.id))
         if (fresh.length === 0) break
         for (const row of fresh) seen.add(row.id)
@@ -77,9 +119,9 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
         .from('work_entries')
         .insert(entry)
         .select(WORK_ENTRY_COLUMNS)
-        .single<WorkEntryRow>()
+        .single<RawWorkEntryRow>()
       if (error) throw toCodedError(error)
-      return data
+      return mapWorkEntry(data)
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['work_entries'] })
@@ -93,9 +135,9 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
         .update(args.patch)
         .eq('id', args.id)
         .select(WORK_ENTRY_COLUMNS)
-        .single<WorkEntryRow>()
+        .single<RawWorkEntryRow>()
       if (error) throw toCodedError(error)
-      return data
+      return mapWorkEntry(data)
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['work_entries'] })

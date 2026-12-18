@@ -2,6 +2,7 @@ import { useAuth } from '@clerk/clerk-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useActiveWorkspaceId } from './useActiveWorkspaceId'
 import { useSupabase } from './useSupabase'
+import { asNumber } from '../lib/number'
 
 export type WorkspaceSettings = {
   workspace_id: string
@@ -10,6 +11,24 @@ export type WorkspaceSettings = {
   default_fuel_allowance: number
   default_platform: string | null
   updated_at: string
+}
+
+type RawWorkspaceSettings = Omit<
+  WorkspaceSettings,
+  'default_hourly_rate' | 'holiday_hourly_rate' | 'default_fuel_allowance'
+> & {
+  default_hourly_rate: unknown
+  holiday_hourly_rate: unknown
+  default_fuel_allowance: unknown
+}
+
+function mapWorkspaceSettings(row: RawWorkspaceSettings): WorkspaceSettings {
+  return {
+    ...row,
+    default_hourly_rate: asNumber(row.default_hourly_rate),
+    holiday_hourly_rate: asNumber(row.holiday_hourly_rate),
+    default_fuel_allowance: asNumber(row.default_fuel_allowance),
+  }
 }
 
 export type WorkspaceSettingsInput = {
@@ -38,7 +57,7 @@ export function useWorkspaceSettings() {
         .maybeSingle()
 
       if (error) throw new Error(error.message)
-      return (data as WorkspaceSettings | null) ?? null
+      return data ? mapWorkspaceSettings(data as RawWorkspaceSettings) : null
     },
   })
 
@@ -64,7 +83,7 @@ export function useWorkspaceSettings() {
         .single()
 
       if (error) throw new Error(error.message)
-      return data as WorkspaceSettings
+      return mapWorkspaceSettings(data as RawWorkspaceSettings)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({

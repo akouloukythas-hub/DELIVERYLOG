@@ -33,6 +33,7 @@ import {
   parseImportFile,
   type ParsedRow,
 } from '../lib/importParse'
+import { asNumber } from '../lib/number'
 
 type ImportEntry = {
   workspace_id: string
@@ -81,7 +82,7 @@ function parseNumber(input: unknown) {
   }
 
   const n = Number(`${signed}${normalized}`)
-  if (!Number.isFinite(n)) return 0
+  if (!Number.isFinite(n) || n < 0) return 0
   return Math.round(n * 1000) / 1000
 }
 
@@ -212,8 +213,7 @@ type ImportPlan = {
 }
 
 function sameAmount(existing: unknown, next: number) {
-  const current = Number(existing ?? 0)
-  const safe = Number.isFinite(current) ? current : 0
+  const safe = asNumber(existing)
   return Math.round(safe * 1000) / 1000 === Math.round(next * 1000) / 1000
 }
 
@@ -250,10 +250,8 @@ function classifyAgainstExisting(
     }
 
     const changes = compareFields.flatMap(({ key, label }) => {
-      const current = Number(previous[key] ?? 0)
-      const oldValue = Number.isFinite(current) ? current : 0
-      const parsedNext = Number(entry[key] ?? 0)
-      const newValue = Number.isFinite(parsedNext) ? parsedNext : 0
+      const oldValue = asNumber(previous[key])
+      const newValue = asNumber(entry[key])
       if (sameAmount(oldValue, newValue)) return []
       return [{ label, oldValue, newValue }]
     })
@@ -482,7 +480,7 @@ export function ImportPage({ embedded = false }: { embedded?: boolean } = {}) {
       const mergedDuplicates = validRows.length - cleaned.length
       if (mergedDuplicates > 0) {
         toast.message(
-          `Merged ${mergedDuplicates} duplicate row${mergedDuplicates === 1 ? '' : 's'} in this file`,
+          `Kept latest value for ${mergedDuplicates} duplicate row${mergedDuplicates === 1 ? '' : 's'} in this file`,
         )
       }
 
@@ -762,23 +760,23 @@ export function ImportPage({ embedded = false }: { embedded?: boolean } = {}) {
           </div>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl bg-emerald-500/10 p-3 ring-1 ring-emerald-500/20">
-              <div className="text-2xl font-semibold text-emerald-200 tabular-nums">
+            <div className="rounded-2xl bg-[var(--positive-bg)] p-3 text-[var(--positive)]">
+              <div className="text-2xl font-semibold tabular-nums">
                 {validationSummary.ready}
               </div>
-              <div className="text-xs text-emerald-100/70">rows ready</div>
+              <div className="text-xs font-medium opacity-85">rows ready</div>
             </div>
-            <div className="rounded-2xl bg-red-500/10 p-3 ring-1 ring-red-500/20">
-              <div className="text-2xl font-semibold text-red-200 tabular-nums">
+            <div className="rounded-2xl bg-[var(--negative-bg)] p-3 text-[var(--negative)]">
+              <div className="text-2xl font-semibold tabular-nums">
                 {validationSummary.missingDate}
               </div>
-              <div className="text-xs text-red-100/70">missing/invalid date</div>
+              <div className="text-xs font-medium opacity-85">missing/invalid date</div>
             </div>
-            <div className="rounded-2xl bg-sky-500/10 p-3 ring-1 ring-sky-500/20">
-              <div className="text-2xl font-semibold text-sky-200 tabular-nums">
+            <div className="rounded-2xl bg-[var(--warning-bg)] p-3 text-[var(--warning)]">
+              <div className="text-2xl font-semibold tabular-nums">
                 {validationSummary.restRows}
               </div>
-              <div className="text-xs text-sky-100/70">ΡΕΠΟ rows detected</div>
+              <div className="text-xs font-medium opacity-85">ΡΕΠΟ rows detected</div>
             </div>
           </div>
 

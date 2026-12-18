@@ -116,6 +116,7 @@ export function useShiftEntryForm() {
   const [wageTouched, setWageTouched] = useState(false)
   const [fuelPriceRequest, setFuelPriceRequest] = useState(0)
   const submitLockRef = useRef(false)
+  const platformTouchedRef = useRef(false)
 
   const { workspaceId, createMutation, updateMutation, deleteMutation } = useWorkEntries({ list: false })
   const dbUserId = useDbUserId()
@@ -123,6 +124,7 @@ export function useShiftEntryForm() {
   const settings = settingsQuery.data
 
   const openCreate = useCallback(() => {
+    platformTouchedRef.current = false
     setEditing(null)
     setIsHoliday(false)
     setDayKind('normal')
@@ -133,7 +135,17 @@ export function useShiftEntryForm() {
     })
   }, [settings?.default_platform])
 
+  const seedDefaultPlatform = useCallback(() => {
+    const defaultPlatform = settings?.default_platform ?? ''
+    if (!defaultPlatform || platformTouchedRef.current) return
+    setDraft((current) => {
+      if (current.platform.trim() !== '') return current
+      return { ...current, platform: defaultPlatform }
+    })
+  }, [settings?.default_platform])
+
   function openEdit(entry: WorkEntryRow) {
+    platformTouchedRef.current = true
     const off = isOffEntry(entry)
     setEditing(entry)
     setIsHoliday(false)
@@ -190,6 +202,7 @@ export function useShiftEntryForm() {
   function updateDraft(key: keyof EntryDraft, value: string) {
     if (draft[key] === value) return
     if (key === 'daily_wage') setWageTouched(true)
+    if (key === 'platform') platformTouchedRef.current = true
     setDraft((current) => {
       if (current[key] === value) return current
       const next = { ...current, [key]: value }
@@ -378,6 +391,7 @@ export function useShiftEntryForm() {
     deleteMutation,
     saving: createMutation.isPending || updateMutation.isPending || dbUserId.isLoading,
     openCreate,
+    seedDefaultPlatform,
     openEdit,
     updateDraft,
     applyPreset,

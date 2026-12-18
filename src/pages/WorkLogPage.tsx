@@ -46,11 +46,13 @@ export function WorkLogPage() {
     navigate('/work-log', { replace: true, state: null })
   }, [createRequested, navigate])
 
+  const { seedDefaultPlatform } = form
+
   useEffect(() => {
     if (seeded.current || form.settingsQuery.isLoading) return
     seeded.current = true
-    form.openCreate()
-  }, [form.settingsQuery.isLoading, form.openCreate])
+    seedDefaultPlatform()
+  }, [form.settingsQuery.isLoading, seedDefaultPlatform])
 
   function selectTab(next: (typeof ENTRY_TABS)[number]['id']) {
     const params = new URLSearchParams(searchParams)

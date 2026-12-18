@@ -1,14 +1,10 @@
-import { useAuth } from '@clerk/clerk-react'
-import { useMemo } from 'react'
-import { getClerkSupabaseToken } from '../lib/clerkToken'
-import { createAuthedSupabaseClient } from '../lib/supabase'
+import { useContext } from 'react'
+import { SupabaseContext } from '../components/supabase-context'
 
 export function useSupabase() {
-  const { getToken } = useAuth()
-
-  return useMemo(
-    () =>
-      createAuthedSupabaseClient(() => getClerkSupabaseToken(getToken)),
-    [getToken],
-  )
+  const client = useContext(SupabaseContext)
+  if (!client) {
+    throw new Error('useSupabase must be used within SupabaseProvider')
+  }
+  return client
 }
