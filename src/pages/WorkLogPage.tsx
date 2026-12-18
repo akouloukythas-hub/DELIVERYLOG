@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { ShiftEntryForm } from '../components/ShiftEntryForm'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
@@ -63,12 +62,6 @@ export function WorkLogPage() {
   async function save() {
     const result = await form.submit()
     if (result !== 'created') return
-    toast.success('Η βάρδια αποθηκεύτηκε', {
-      action: {
-        label: 'Προβολή',
-        onClick: () => navigate('/history'),
-      },
-    })
     form.openCreate()
   }
 

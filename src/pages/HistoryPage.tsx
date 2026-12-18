@@ -153,10 +153,10 @@ export function HistoryPage() {
     if (!pendingDelete) return
     try {
       await deleteMutation.mutateAsync(pendingDelete.id)
-      toast.success('Η βάρδια διαγράφηκε')
+      toast.success('Η καταχώρηση διαγράφηκε')
       setPendingDelete(null)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Delete failed')
+    } catch {
+      toast.error('Αποτυχία διαγραφής. Δοκίμασε ξανά.')
     }
   }
 

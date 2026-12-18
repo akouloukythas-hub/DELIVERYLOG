@@ -6,8 +6,8 @@ import { toast } from 'sonner'
 const SYNC_TOAST_ID = 'account-sync'
 
 // Module-level: survives StrictMode remount (refs reset) so we don't double-fire sync.
-const autoSyncedUserIds = new Set<string>()
-let inFlightSync: Promise<void> | null = null
+const autoSyncedKeys = new Set<string>()
+const inFlightSyncs = new Map<string, Promise<void>>()
 
 function showSyncError(message: string, onRetry: () => void) {
   toast.error('Ο λογαριασμός δεν συνδέθηκε', {
@@ -28,26 +28,28 @@ function showSyncError(message: string, onRetry: () => void) {
 }
 
 export function FirstLoginSync() {
-  const { getToken, isLoaded, isSignedIn, userId } = useAuth()
+  const { getToken, isLoaded, isSignedIn, userId, orgId } = useAuth()
   const queryClient = useQueryClient()
-  const runSyncRef = useRef<() => Promise<void>>(async () => {})
+  const runSyncRef = useRef<(syncKey: string) => Promise<void>>(async () => {})
 
-  const runSync = useCallback(async () => {
-    const retry = () => {
-      void runSyncRef.current()
-    }
-    if (inFlightSync) {
-      try {
-        await inFlightSync
-        toast.dismiss(SYNC_TOAST_ID)
-      } catch (e) {
-        showSyncError(e instanceof Error ? e.message : 'Sync failed', retry)
+  const runSync = useCallback(
+    async (syncKey: string) => {
+      const retry = () => {
+        void runSyncRef.current(syncKey)
       }
-      return
-    }
+      const existing = inFlightSyncs.get(syncKey)
+      if (existing) {
+        try {
+          await existing
+          toast.dismiss(SYNC_TOAST_ID)
+        } catch (e) {
+          autoSyncedKeys.delete(syncKey)
+          showSyncError(e instanceof Error ? e.message : 'Sync failed', retry)
+        }
+        return
+      }
 
-    inFlightSync = (async () => {
-      try {
+      const task = (async () => {
         // Use the default Clerk session JWT (not the Supabase template) so
         // /api/clerk-sync can verify sub / orgId with @clerk/backend.
         const token = await getToken()
@@ -70,29 +72,41 @@ export function FirstLoginSync() {
           queryClient.invalidateQueries({ queryKey: ['workspaces'] }),
           queryClient.invalidateQueries({ queryKey: ['work_entries'] }),
         ])
-      } finally {
-        inFlightSync = null
-      }
-    })()
+      })()
 
-    try {
-      await inFlightSync
-      toast.dismiss(SYNC_TOAST_ID)
-    } catch (e) {
-      showSyncError(e instanceof Error ? e.message : 'Sync failed', retry)
-    }
-  }, [getToken, queryClient])
+      inFlightSyncs.set(syncKey, task)
+
+      try {
+        await task
+        autoSyncedKeys.add(syncKey)
+        toast.dismiss(SYNC_TOAST_ID)
+      } catch (e) {
+        autoSyncedKeys.delete(syncKey)
+        showSyncError(e instanceof Error ? e.message : 'Sync failed', retry)
+      } finally {
+        if (inFlightSyncs.get(syncKey) === task) {
+          inFlightSyncs.delete(syncKey)
+        }
+      }
+    },
+    [getToken, queryClient],
+  )
 
   useEffect(() => {
     runSyncRef.current = runSync
   }, [runSync])
 
   useEffect(() => {
-    if (!isLoaded || !isSignedIn || !userId) return
-    if (autoSyncedUserIds.has(userId)) return
-    autoSyncedUserIds.add(userId)
-    void runSync()
-  }, [isLoaded, isSignedIn, userId, runSync])
+    if (!isLoaded) return
+    if (!isSignedIn || !userId) {
+      autoSyncedKeys.clear()
+      return
+    }
+    const syncKey = `${userId}:${orgId ?? 'personal'}`
+    if (autoSyncedKeys.has(syncKey)) return
+    autoSyncedKeys.add(syncKey)
+    void runSync(syncKey)
+  }, [isLoaded, isSignedIn, userId, orgId, runSync])
 
   return null
 }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 const DEFAULT_ROW = 44
 const VISIBLE = 5
@@ -7,6 +7,15 @@ const SIDE = 2
 export type WheelItem = {
   value: string
   label: string
+}
+
+function findMatchingIndex(rendered: Array<WheelItem & { key: string }>, targetValue: string) {
+  const matches: number[] = []
+  rendered.forEach((item, index) => {
+    if (item.value === targetValue) matches.push(index)
+  })
+  if (matches.length === 0) return -1
+  return matches[Math.floor(matches.length / 2)] ?? -1
 }
 
 export function CylinderWheel({
@@ -42,6 +51,10 @@ export function CylinderWheel({
   const draggingRef = useRef(false)
   const adjustingRef = useRef(false)
   const suppressClick = useRef(false)
+  const lastEmittedRef = useRef<string | null>(null)
+  const prevLayoutRef = useRef<{ rendered: Array<WheelItem & { key: string }>; row: number; loop: boolean } | null>(
+    null,
+  )
   const cycle = items.length
   const repeats = loop && cycle > 0 ? 7 : 1
   const middleCycle = Math.floor(repeats / 2)
@@ -77,6 +90,39 @@ export function CylinderWheel({
     [],
   )
 
+  const recenter = useCallback(
+    (index: number) => {
+      if (!loop || cycle === 0) return Math.max(0, Math.min(rendered.length - 1, index))
+      const offset = ((index % cycle) + cycle) % cycle
+      return middleCycle * cycle + offset
+    },
+    [loop, cycle, rendered.length, middleCycle],
+  )
+
+  const place = useCallback(
+    (index: number, smooth: boolean) => {
+      const node = scroller.current
+      if (!node || rendered.length === 0) return
+      const nearEdge = loop && (index < cycle || index >= rendered.length - cycle)
+      const target = nearEdge || !smooth ? recenter(index) : index
+      const top = target * row
+      const item = rendered[target]
+      if (smooth && !nearEdge) {
+        node.scrollTo({ top, behavior: 'smooth' })
+      } else {
+        adjustingRef.current = true
+        node.scrollTop = top
+        setScrollTop(top)
+        adjustingRef.current = false
+      }
+      if (item && item.value !== valueRef.current) {
+        lastEmittedRef.current = item.value
+        onChangeRef.current(item.value)
+      }
+    },
+    [rendered, loop, cycle, recenter, row],
+  )
+
   useEffect(() => {
     const node = scroller.current
     if (!node) return
@@ -95,61 +141,43 @@ export function CylinderWheel({
     }
     node.addEventListener('wheel', onWheel, { passive: false })
     return () => node.removeEventListener('wheel', onWheel)
-  }, [rendered, notchRows, row, loop, cycle, middleCycle])
-
-  function matchingIndex() {
-    const matches: number[] = []
-    rendered.forEach((item, index) => {
-      if (item.value === valueRef.current) matches.push(index)
-    })
-    if (matches.length === 0) return -1
-    return matches[Math.floor(matches.length / 2)] ?? -1
-  }
-
-  function recenter(index: number) {
-    if (!loop || cycle === 0) return Math.max(0, Math.min(rendered.length - 1, index))
-    const offset = ((index % cycle) + cycle) % cycle
-    return middleCycle * cycle + offset
-  }
-
-  function place(index: number, smooth: boolean) {
-    const node = scroller.current
-    if (!node || rendered.length === 0) return
-    const nearEdge = loop && (index < cycle || index >= rendered.length - cycle)
-    const target = nearEdge || !smooth ? recenter(index) : index
-    const top = target * row
-    const item = rendered[target]
-    if (smooth && !nearEdge) {
-      node.scrollTo({ top, behavior: 'smooth' })
-    } else {
-      adjustingRef.current = true
-      node.scrollTop = top
-      setScrollTop(top)
-      adjustingRef.current = false
-    }
-    if (item && item.value !== valueRef.current) onChangeRef.current(item.value)
-  }
+  }, [rendered.length, notchRows, row, loop, place])
 
   useLayoutEffect(() => {
+    const prevLayout = prevLayoutRef.current
+    const layoutChanged =
+      !prevLayout ||
+      prevLayout.rendered !== rendered ||
+      prevLayout.row !== row ||
+      prevLayout.loop !== loop
+    prevLayoutRef.current = { rendered, row, loop }
+
+    if (!layoutChanged && lastEmittedRef.current === value) {
+      lastEmittedRef.current = null
+      return
+    }
+    lastEmittedRef.current = null
+
     if (draggingRef.current) return
     const node = scroller.current
     if (!node) return
+    const index = findMatchingIndex(rendered, value)
+    if (index < 0) return
     const current = Math.round(node.scrollTop / row)
     const currentItem = rendered[current]
     const aligned = Math.abs(node.scrollTop - current * row) < 1
-    const parked = loop ? current === matchingIndex() : currentItem?.value === valueRef.current
+    const parked = loop ? current === index : currentItem?.value === value
     if (parked && aligned) return
-    const index = matchingIndex()
-    if (index < 0) return
     adjustingRef.current = true
     node.scrollTop = index * row
     adjustingRef.current = false
-  }, [rendered, row, loop])
+  }, [rendered, row, loop, value])
 
   function selectIndex(index: number) {
     const target = loop ? recenter(index) : Math.max(0, Math.min(rendered.length - 1, index))
     const item = rendered[target]
     if (!item || item.value === valueRef.current) return
+    lastEmittedRef.current = item.value
     onChange(item.value)
   }
 

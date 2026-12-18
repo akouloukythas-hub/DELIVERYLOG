@@ -5,6 +5,7 @@ import type { EntryDraft } from '../components/ShiftEntryForm'
 import { durationHours, formatClock, toDbTime } from '../lib/shiftDuration'
 import { asNumber } from '../lib/number'
 import type { ShiftPreset, WorkEntryRow } from '../lib/types'
+import { isOffEntry } from '../lib/workEntry'
 import { useDbUserId } from './useDbUserId'
 import { useWorkEntries } from './useWorkEntries'
 import { useWorkspaceSettings, type WorkspaceSettings } from './useWorkspaceSettings'
@@ -26,6 +27,16 @@ const numericDraftFields: { key: keyof EntryDraft; label: string }[] = [
 
 const FUEL_PRICE_REQUIRED =
   'Συμπλήρωσε και την τιμή λίτρου (€/L) στα επιπλέον έξοδα για να αποθηκευτεί το κόστος καυσίμου'
+
+class ShiftValidationError extends Error {}
+
+function errorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code
+    return typeof code === 'string' ? code : undefined
+  }
+  return undefined
+}
 
 function draftAmount(value: unknown) {
   const n = asNumber(value)
@@ -78,11 +89,20 @@ function litersFromFuelCost(costRaw: string, priceRaw: string) {
   return String(Math.round((cost / price) * 1000) / 1000)
 }
 
+function costFromFuelLiters(litersRaw: string, priceRaw: string) {
+  const liters = Number(litersRaw)
+  const price = Number(priceRaw)
+  if (!Number.isFinite(liters) || !Number.isFinite(price) || price <= 0 || liters <= 0 || litersRaw.trim() === '') {
+    return ''
+  }
+  return String(Math.round(liters * price * 100) / 100)
+}
+
 function parseNonNegative(raw: string, label: string): number {
   const trimmed = raw.trim()
   const n = trimmed === '' ? 0 : Number(trimmed)
   if (!Number.isFinite(n) || n < 0) {
-    throw new Error(`${label} πρέπει να είναι αριθμός μεγαλύτερος ή ίσος με 0`)
+    throw new ShiftValidationError(`${label} πρέπει να είναι αριθμός μεγαλύτερος ή ίσος με 0`)
   }
   return n
 }
@@ -114,10 +134,12 @@ export function useShiftEntryForm() {
   }, [settings?.default_platform])
 
   function openEdit(entry: WorkEntryRow) {
+    const off = isOffEntry(entry)
     setEditing(entry)
     setIsHoliday(false)
-    setDayKind('normal')
+    setDayKind(off ? 'off' : 'normal')
     setWageTouched(true)
+    setFuelPriceRequest(0)
     setDraft({
       date: entry.date,
       platform: entry.platform ?? '',
@@ -184,9 +206,20 @@ export function useShiftEntryForm() {
         const wage = wageFromHours(next.hours, isHoliday, settings)
         if (wage != null) next.daily_wage = wage
       }
-      if (key === 'fuel_cost' || key === 'fuel_price_per_liter') {
-        const liters = litersFromFuelCost(next.fuel_cost, next.fuel_price_per_liter)
-        if (liters != null) next.fuel_liters = liters
+      if (key === 'fuel_cost') {
+        if (next.fuel_cost.trim() === '' || asNumber(next.fuel_cost) <= 0) {
+          next.fuel_liters = '0'
+        } else {
+          const liters = litersFromFuelCost(next.fuel_cost, next.fuel_price_per_liter)
+          if (liters != null) next.fuel_liters = liters
+        }
+      } else if (key === 'fuel_price_per_liter') {
+        if (next.fuel_cost.trim() !== '') {
+          const liters = litersFromFuelCost(next.fuel_cost, next.fuel_price_per_liter)
+          next.fuel_liters = liters ?? '0'
+        }
+      } else if (key === 'fuel_liters') {
+        next.fuel_cost = costFromFuelLiters(next.fuel_liters, next.fuel_price_per_liter)
       }
       return next
     })
@@ -225,6 +258,7 @@ export function useShiftEntryForm() {
   function selectDayKind(kind: 'normal' | 'holiday' | 'off') {
     if (kind === 'off') {
       setDayKind('off')
+      setFuelPriceRequest(0)
       applyRepo()
       return
     }
@@ -250,13 +284,18 @@ export function useShiftEntryForm() {
     if (submitLockRef.current) return null
     submitLockRef.current = true
     try {
-      if (!workspaceId) throw new Error('Workspace not ready')
+      if (!workspaceId) {
+        throw new ShiftValidationError('Το workspace δεν είναι έτοιμο ακόμα. Δοκίμασε ξανά σε λίγο.')
+      }
       const userId = dbUserId.data
-      if (!userId) throw new Error('User not synced yet')
-      if (!draft.date.trim()) throw new Error('Η ημερομηνία είναι υποχρεωτική')
-      if (asNumber(draft.fuel_cost) > 0 && asNumber(draft.fuel_price_per_liter) <= 0) {
+      if (!userId) {
+        throw new ShiftValidationError('Ο λογαριασμός δεν έχει συγχρονιστεί ακόμα. Δοκίμασε ξανά σε λίγο.')
+      }
+      if (!draft.date.trim()) throw new ShiftValidationError('Η ημερομηνία είναι υποχρεωτική')
+      const off = dayKind === 'off'
+      if (!off && asNumber(draft.fuel_cost) > 0 && asNumber(draft.fuel_price_per_liter) <= 0) {
         setFuelPriceRequest((current) => current + 1)
-        throw new Error(FUEL_PRICE_REQUIRED)
+        throw new ShiftValidationError(FUEL_PRICE_REQUIRED)
       }
 
       const numbers = Object.fromEntries(
@@ -276,24 +315,46 @@ export function useShiftEntryForm() {
         orders: Math.trunc(numbers.orders),
         fuel_liters: numbers.fuel_liters,
         fuel_price_per_liter: numbers.fuel_price_per_liter,
-        service_cost: numbers.service_cost,
-        fixed_cost: numbers.fixed_cost,
-        preset_id: draft.preset_id.trim() || null,
-        start_time: toDbTime(draft.start_time),
-        end_time: toDbTime(draft.end_time),
+        service_cost: off ? 0 : numbers.service_cost,
+        fixed_cost: off ? 0 : numbers.fixed_cost,
+        preset_id: off ? null : draft.preset_id.trim() || null,
+        start_time: off ? null : toDbTime(draft.start_time),
+        end_time: off ? null : toDbTime(draft.end_time),
+      }
+      if (off) {
+        payload.daily_wage = 0
+        payload.tips = 0
+        payload.hours = 0
+        payload.km = 0
+        payload.liters_per_100km = 0
+        payload.orders = 0
+        payload.fuel_liters = 0
+        payload.fuel_price_per_liter = 0
+        payload.platform = null
       }
 
       if (editing) {
         await updateMutation.mutateAsync({ id: editing.id, patch: payload })
-        toast.success('Η βάρδια ενημερώθηκε')
+        toast.success('Οι αλλαγές αποθηκεύτηκαν')
         setIsOpen(false)
         return 'updated' as const
       }
 
       await createMutation.mutateAsync(payload)
+      toast.success(off ? 'Το ρεπό καταχωρήθηκε' : 'Η βάρδια καταχωρήθηκε')
       return 'created' as const
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Η αποθήκευση απέτυχε')
+      if (error instanceof ShiftValidationError) {
+        toast.error(error.message)
+      } else if (errorCode(error) === '23505') {
+        toast.error(
+          dayKind === 'off'
+            ? 'Υπάρχει ήδη ρεπό καταχωρημένο για αυτή την ημερομηνία.'
+            : 'Υπάρχει ήδη βάρδια για αυτή την ημερομηνία και πλατφόρμα.',
+        )
+      } else {
+        toast.error('Αποτυχία αποθήκευσης. Δοκίμασε ξανά.')
+      }
       return null
     } finally {
       submitLockRef.current = false

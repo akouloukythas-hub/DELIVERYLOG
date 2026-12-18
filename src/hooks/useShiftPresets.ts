@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { asNumber } from '../lib/number'
-import type { ShiftPreset } from '../lib/types'
+import type { ShiftPreset, WorkEntryRow } from '../lib/types'
 import { useDbUserId } from './useDbUserId'
 import { useSupabase } from './useSupabase'
 
@@ -111,7 +111,13 @@ export function useShiftPresets() {
       if (error) throw new Error(error.message)
       return id
     },
-    onSuccess: invalidate,
+    onSuccess: (deletedId) => {
+      queryClient.setQueriesData<WorkEntryRow[]>({ queryKey: ['work_entries'] }, (entries) =>
+        entries?.map((entry) => (entry.preset_id === deletedId ? { ...entry, preset_id: null } : entry)),
+      )
+      invalidate()
+      queryClient.invalidateQueries({ queryKey: ['work_entries'] })
+    },
   })
 
   const seedMutation = useMutation({

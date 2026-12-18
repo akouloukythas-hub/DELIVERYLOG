@@ -89,11 +89,9 @@ function useCachedAverageHourly() {
 
 function LiveShiftPreview({ draft }: { draft: EntryDraft }) {
   const hours = draftNumber(draft.hours)
+  const computedFuelExpense = asNumber(draft.fuel_liters) * asNumber(draft.fuel_price_per_liter)
   const statedFuelCost = asNumber(draft.fuel_cost)
-  const fuelExpense =
-    statedFuelCost > 0
-      ? statedFuelCost
-      : asNumber(draft.fuel_liters) * asNumber(draft.fuel_price_per_liter)
+  const fuelExpense = computedFuelExpense > 0 ? computedFuelExpense : statedFuelCost
   const net =
     draftNumber(draft.daily_wage) +
     draftNumber(draft.tips) -
@@ -427,7 +425,6 @@ export function ShiftEntryForm({
   onClearPreset: () => void
 }) {
   const [dateOpen, setDateOpen] = useState(false)
-  const [notes, setNotes] = useState('')
   const [extrasOpen, setExtrasOpen] = useState(() => editing && hasExtraExpenses(draft))
   const expenseSignature = [
     draft.fuel_price_per_liter,
@@ -494,14 +491,24 @@ export function ShiftEntryForm({
           type="button"
           onClick={onSave}
           disabled={!ready}
-          aria-label="Αποθήκευση"
+          aria-label={onShift ? 'Αποθήκευση' : editing ? 'Ενημέρωση Ρεπό' : 'Καταχώρηση Ρεπό'}
           className={
-            ready
-              ? 'grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--bg-surface)]'
-              : 'grid size-11 shrink-0 place-items-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+            onShift
+              ? ready
+                ? 'grid size-11 shrink-0 place-items-center rounded-full bg-[var(--accent-primary)] text-[var(--bg-surface)]'
+                : 'grid size-11 shrink-0 place-items-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+              : ready
+                ? 'h-11 shrink-0 rounded-full bg-[var(--accent-primary)] px-3 text-xs font-medium text-[var(--bg-surface)]'
+                : 'h-11 shrink-0 rounded-full bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-muted)]'
           }
         >
-          <Check weight="bold" size={20} aria-hidden />
+          {onShift ? (
+            <Check weight="bold" size={20} aria-hidden />
+          ) : editing ? (
+            'Ενημέρωση Ρεπό'
+          ) : (
+            'Καταχώρηση Ρεπό'
+          )}
         </button>
       </header>
 
@@ -535,14 +542,16 @@ export function ShiftEntryForm({
                 }}
               />
             ) : null}
-            <FormRow label="Κατάστημα / Πλατφόρμα">
-              <PillInput
-                label="Κατάστημα / Πλατφόρμα"
-                value={draft.platform}
-                inputMode="text"
-                onChange={(value) => onChange('platform', value)}
-              />
-            </FormRow>
+            {onShift ? (
+              <FormRow label="Κατάστημα / Πλατφόρμα">
+                <PillInput
+                  label="Κατάστημα / Πλατφόρμα"
+                  value={draft.platform}
+                  inputMode="text"
+                  onChange={(value) => onChange('platform', value)}
+                />
+              </FormRow>
+            ) : null}
             {onShift ? (
               <FormRow
                 label="Αργία"
@@ -694,19 +703,6 @@ export function ShiftEntryForm({
           <LiveShiftPreview draft={draft} />
           </>
         ) : null}
-
-        <section className="overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[var(--shadow)]">
-          <label className="block px-4 py-3">
-            <span className="text-sm text-[var(--text-primary)]">Σημειώσεις</span>
-            <textarea
-              value={notes}
-              onChange={(event) => setNotes(event.target.value)}
-              rows={3}
-              placeholder="Προαιρετικά"
-              className="mt-2 w-full resize-none bg-transparent text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-            />
-          </label>
-        </section>
       </div>
     </div>
 
@@ -716,31 +712,29 @@ export function ShiftEntryForm({
           <PresetStrip selectedId={draft.preset_id} onApply={onApplyPreset} onClear={onClearPreset} />
         </div>
       ) : null}
-      {!editing ? (
-        <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Τύπος ημέρας">
-          {DAY_TILES.map(([id, label, Icon]) => {
-            const active = dayKind === id
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onDayKind(id)}
-                className={
-                  active
-                    ? 'grid min-h-16 place-items-center gap-1 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-2 py-3 text-sm font-semibold text-[var(--text-primary)]'
-                    : 'grid min-h-16 place-items-center gap-1 rounded-xl border border-transparent bg-[var(--bg-surface)] px-2 py-3 text-sm text-[var(--text-secondary)] shadow-[var(--shadow)]'
-                }
-              >
-                <Icon weight={active ? 'fill' : 'regular'} size={18} aria-hidden />
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      ) : null}
+      <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Τύπος ημέρας">
+        {DAY_TILES.map(([id, label, Icon]) => {
+          const active = dayKind === id
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onDayKind(id)}
+              className={
+                active
+                  ? 'grid min-h-16 place-items-center gap-1 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-2 py-3 text-sm font-semibold text-[var(--text-primary)]'
+                  : 'grid min-h-16 place-items-center gap-1 rounded-xl border border-transparent bg-[var(--bg-surface)] px-2 py-3 text-sm text-[var(--text-secondary)] shadow-[var(--shadow)]'
+              }
+            >
+              <Icon weight={active ? 'fill' : 'regular'} size={18} aria-hidden />
+              {label}
+            </button>
+          )
+        })}
+      </div>
 
-      <div className={`${editing ? '' : 'mt-4 '}max-h-[70vh] space-y-4 overflow-auto pr-1`}>
+      <div className="mt-4 max-h-[70vh] space-y-4 overflow-auto pr-1">
         <FormSection title="ΒΑΣΙΚΑ ΒΑΡΔΙΑΣ">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1 sm:col-span-2">
@@ -763,12 +757,14 @@ export function ShiftEntryForm({
                 />
               ) : null}
             </div>
-            <DeskField
-              label="Κατάστημα / Πλατφόρμα"
-              value={draft.platform}
-              inputMode="text"
-              onChange={(value) => onChange('platform', value)}
-            />
+            {onShift ? (
+              <DeskField
+                label="Κατάστημα / Πλατφόρμα"
+                value={draft.platform}
+                inputMode="text"
+                onChange={(value) => onChange('platform', value)}
+              />
+            ) : null}
             {onShift ? (
               <div className="grid gap-1 sm:col-span-2">
                 <span className="text-xs text-[var(--text-secondary)]">Ώρα έναρξης</span>
@@ -903,10 +899,10 @@ export function ShiftEntryForm({
         <button
           type="button"
           onClick={onSave}
-          disabled={saving}
+          disabled={!ready}
           className="btn-primary px-4 py-2 text-sm font-medium disabled:opacity-60"
         >
-          Αποθήκευση
+          {onShift ? 'Αποθήκευση' : editing ? 'Ενημέρωση Ρεπό' : 'Καταχώρηση Ρεπό'}
         </button>
       </div>
     </div>

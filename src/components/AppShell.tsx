@@ -107,7 +107,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <Toaster theme={resolved} closeButton />
+      <Toaster
+        theme={resolved}
+        closeButton
+        duration={2800}
+        position="bottom-center"
+        offset={16}
+        mobileOffset={{ bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' }}
+      />
       <div className="min-h-screen lg:flex">
         <aside
           id="app-sidebar"

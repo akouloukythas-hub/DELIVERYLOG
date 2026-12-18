@@ -135,7 +135,7 @@ export async function runClerkSync(opts: {
         user_id: userId,
         role: 'member',
       },
-      { onConflict: 'workspace_id,user_id' },
+      { onConflict: 'workspace_id,user_id', ignoreDuplicates: true },
     )
 
     if (orgMember.error) failSync(orgMember.error)

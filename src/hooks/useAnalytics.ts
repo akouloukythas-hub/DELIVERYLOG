@@ -34,18 +34,19 @@ export function percentDelta(current: number, previous: number): number | null {
 }
 
 export function computeAnalytics(entries: WorkEntryRow[]) {
-  const totalRevenue = sumBy(entries, entryRevenue)
-  const totalTips = sumBy(entries, (e) => e.tips)
-  const totalExpenses = sumBy(entries, (e) => entryRevenue(e) - entryNet(e))
+  const working = entries.filter((entry) => !isOffEntry(entry))
+  const totalRevenue = sumBy(working, entryRevenue)
+  const totalTips = sumBy(working, (e) => e.tips)
+  const totalExpenses = sumBy(working, (e) => entryRevenue(e) - entryNet(e))
   const totalComp = totalRevenue - totalExpenses
 
-  const totalHours = sumBy(entries, (e) => e.hours)
+  const totalHours = sumBy(working, (e) => e.hours)
   const avgHourly = safeRatio(totalComp, totalHours)
 
-  const totalKm = sumBy(entries, (e) => e.km)
+  const totalKm = sumBy(working, (e) => e.km)
   let consumption = 0
   let consumptionWeight = 0
-  for (const entry of entries) {
+  for (const entry of working) {
     const reading = asNumber(entry.liters_per_100km)
     if (!(reading > 0)) continue
     const km = asNumber(entry.km)
@@ -56,10 +57,8 @@ export function computeAnalytics(entries: WorkEntryRow[]) {
   const avgConsumptionPer100 = consumptionWeight > 0 ? consumption / consumptionWeight : 0
   const costPerKm = safeRatio(totalExpenses, totalKm)
 
-  const totalOrders = sumBy(entries, (e) => e.orders)
-  const distinctDays = new Set(
-    entries.filter((entry) => !isOffEntry(entry)).map((entry) => entry.date),
-  ).size
+  const totalOrders = sumBy(working, (e) => e.orders)
+  const distinctDays = new Set(working.map((entry) => entry.date)).size
   const avgOrdersPerDay = safeRatio(totalOrders, distinctDays)
   const ordersPerHour = safeRatio(totalOrders, totalHours)
   const avgTipPerOrder = safeRatio(totalTips, totalOrders)

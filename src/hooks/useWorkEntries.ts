@@ -16,6 +16,14 @@ const MAX_ROWS = 20000
 const WORK_ENTRY_COLUMNS =
   'id,workspace_id,user_id,date,platform,daily_wage,tips,hours,km,liters_per_100km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost,preset_id,start_time,end_time,created_at,updated_at'
 
+type CodedError = Error & { code?: string }
+
+function toCodedError(error: { message: string; code?: string }): CodedError {
+  const err: CodedError = new Error(error.message)
+  if (error.code) err.code = error.code
+  return err
+}
+
 export function useWorkEntries(filter: WorkEntriesFilter = {}) {
   const supabase = useSupabase()
   const qc = useQueryClient()
@@ -70,7 +78,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
         .insert(entry)
         .select(WORK_ENTRY_COLUMNS)
         .single<WorkEntryRow>()
-      if (error) throw new Error(error.message)
+      if (error) throw toCodedError(error)
       return data
     },
     onSuccess: () => {
@@ -86,7 +94,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
         .eq('id', args.id)
         .select(WORK_ENTRY_COLUMNS)
         .single<WorkEntryRow>()
-      if (error) throw new Error(error.message)
+      if (error) throw toCodedError(error)
       return data
     },
     onSuccess: () => {
@@ -97,7 +105,7 @@ export function useWorkEntries(filter: WorkEntriesFilter = {}) {
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from('work_entries').delete().eq('id', id)
-      if (error) throw new Error(error.message)
+      if (error) throw toCodedError(error)
       return id
     },
     onSuccess: () => {
