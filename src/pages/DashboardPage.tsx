@@ -6,6 +6,7 @@ import {
   CaretLeft,
   CaretRight,
   CurrencyEur,
+  DownloadSimple,
   HandCoins,
   Package,
   Plus,
@@ -28,6 +29,7 @@ import {
 import { differenceInCalendarDays, format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { usePageChrome } from '../components/page-chrome-context'
+import { ExportReportModal } from '../components/ExportReportModal'
 import { cn } from '../lib/utils'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
 import { ShiftPerformanceCard } from '../components/ShiftPerformanceCard'
@@ -314,6 +316,7 @@ export function DashboardPage() {
   const [period, setPeriod] = useState<DashboardPeriod>('month')
   const [cursor, setCursor] = useState(() => new Date())
   const [customRange, setCustomRange] = useState<CustomDateRange>(getDefaultCustomRange)
+  const [exportOpen, setExportOpen] = useState(false)
   const [committedPeriod, setCommittedPeriod] = useState<CommittedPeriod>(() => {
     const resolved = resolveDashboardPeriod('month')
     if (!resolved) throw new Error('Month period failed to resolve')
@@ -430,14 +433,25 @@ export function DashboardPage() {
         />
       ),
       actions: (
-        <Link
-          to="/work-log"
-          state={{ create: true }}
-          className="btn-primary inline-flex h-7 items-center gap-1.5 px-3 text-sm font-medium leading-none"
-        >
-          <Plus weight="regular" size={16} aria-hidden />
-          Νέα Βάρδια
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="btn-secondary inline-flex h-7 items-center gap-1.5 px-3 text-sm font-medium leading-none"
+          >
+            <DownloadSimple weight="regular" size={16} aria-hidden />
+            <span className="hidden md:inline">Εξαγωγή Excel</span>
+            <span className="md:hidden">Excel</span>
+          </button>
+          <Link
+            to="/work-log"
+            state={{ create: true }}
+            className="btn-primary inline-flex h-7 items-center gap-1.5 px-3 text-sm font-medium leading-none"
+          >
+            <Plus weight="regular" size={16} aria-hidden />
+            Νέα Βάρδια
+          </Link>
+        </div>
       ),
     })
     return () => setChrome({})
@@ -468,6 +482,16 @@ export function DashboardPage() {
           className="grid size-7 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         >
           <CaretRight weight="regular" size={14} aria-hidden />
+        </button>
+      </div>
+      <div className="flex justify-center sm:hidden">
+        <button
+          type="button"
+          onClick={() => setExportOpen(true)}
+          className="btn-secondary inline-flex min-h-11 items-center gap-1.5 px-4 text-xs font-medium"
+        >
+          <DownloadSimple weight="regular" size={15} aria-hidden />
+          Εξαγωγή Excel
         </button>
       </div>
 
@@ -702,6 +726,7 @@ export function DashboardPage() {
         entriesLoading={isLoading}
         rangeLabel={committedPeriod.shortLabel}
       />
+      <ExportReportModal open={exportOpen} onOpenChange={setExportOpen} />
     </section>
   )
 }
