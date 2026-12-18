@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useShiftPresets, type ShiftPresetInput } from '../hooks/useShiftPresets'
 import { QueryErrorBanner } from './QueryErrorBanner'
+import { TimeWheelField } from './TimeWheelField'
 import { clockRangeLabel, durationHours, formatClock } from '../lib/shiftDuration'
 import type { ShiftPreset } from '../lib/types'
 
@@ -213,31 +214,23 @@ export function ShiftPresetsSection() {
               className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
             />
           </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+          <div className="grid gap-3">
+            <div className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
               Ώρα έναρξης
-              <input
-                type="time"
-                required
+              <TimeWheelField
+                label="Ώρα έναρξης"
                 value={editor.start_time}
-                onChange={(event) =>
-                  setEditor((current) => (current ? { ...current, start_time: event.target.value } : current))
-                }
-                className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] tabular-nums ring-1 ring-[var(--border-default)]"
+                onChange={(start_time) => setEditor((current) => (current ? { ...current, start_time } : current))}
               />
-            </label>
-            <label className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+            </div>
+            <div className="grid gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
               Ώρα λήξης
-              <input
-                type="time"
-                required
+              <TimeWheelField
+                label="Ώρα λήξης"
                 value={editor.end_time}
-                onChange={(event) =>
-                  setEditor((current) => (current ? { ...current, end_time: event.target.value } : current))
-                }
-                className="rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] tabular-nums ring-1 ring-[var(--border-default)]"
+                onChange={(end_time) => setEditor((current) => (current ? { ...current, end_time } : current))}
               />
-            </label>
+            </div>
           </div>
           <p className="text-sm tabular-nums text-[var(--text-secondary)]">
             {preview == null ? 'Σύνολο ωρών: —' : `Σύνολο ωρών: ${hoursLabel(preview)}`}

@@ -11,6 +11,7 @@ import { clockRangeLabel } from '../lib/shiftDuration'
 import type { WorkspaceSettings } from '../hooks/useWorkspaceSettings'
 import type { ShiftPreset, WorkEntryRow } from '../lib/types'
 import { InlineCalendar } from './InlineCalendar'
+import { TimeWheelField } from './TimeWheelField'
 import { Switch } from './ui/switch'
 import { DeltaPill } from './ui/DeltaPill'
 import { MetricValue } from './ui/MetricValue'
@@ -322,26 +323,6 @@ const DAY_TILES = [
   ['off', 'Ρεπό', Moon],
 ] as const
 
-function TimePill({
-  label,
-  value,
-  onChange,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-}) {
-  return (
-    <input
-      type="time"
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="min-h-9 rounded-xl bg-[var(--bg-subtle)] px-3 py-1.5 text-sm text-[var(--text-primary)] tabular-nums outline-none"
-    />
-  )
-}
-
 function PresetStrip({
   selectedId,
   onApply,
@@ -579,22 +560,24 @@ export function ShiftEntryForm({
               </FormRow>
             ) : null}
             {onShift ? (
-              <FormRow label="Ώρα έναρξης">
-                <TimePill
+              <div className="grid gap-2 px-4 py-3">
+                <span className="text-sm text-[var(--text-primary)]">Ώρα έναρξης</span>
+                <TimeWheelField
                   label="Ώρα έναρξης"
                   value={draft.start_time}
                   onChange={(value) => onChange('start_time', value)}
                 />
-              </FormRow>
+              </div>
             ) : null}
             {onShift ? (
-              <FormRow label="Ώρα λήξης">
-                <TimePill
+              <div className="grid gap-2 px-4 py-3">
+                <span className="text-sm text-[var(--text-primary)]">Ώρα λήξης</span>
+                <TimeWheelField
                   label="Ώρα λήξης"
                   value={draft.end_time}
                   onChange={(value) => onChange('end_time', value)}
                 />
-              </FormRow>
+              </div>
             ) : null}
             {onShift ? (
               <FormRow label="Ώρες">
@@ -787,24 +770,24 @@ export function ShiftEntryForm({
               onChange={(value) => onChange('platform', value)}
             />
             {onShift ? (
-              <label className="grid gap-1">
+              <div className="grid gap-1 sm:col-span-2">
                 <span className="text-xs text-[var(--text-secondary)]">Ώρα έναρξης</span>
-                <TimePill
+                <TimeWheelField
                   label="Ώρα έναρξης"
                   value={draft.start_time}
                   onChange={(value) => onChange('start_time', value)}
                 />
-              </label>
+              </div>
             ) : null}
             {onShift ? (
-              <label className="grid gap-1">
+              <div className="grid gap-1 sm:col-span-2">
                 <span className="text-xs text-[var(--text-secondary)]">Ώρα λήξης</span>
-                <TimePill
+                <TimeWheelField
                   label="Ώρα λήξης"
                   value={draft.end_time}
                   onChange={(value) => onChange('end_time', value)}
                 />
-              </label>
+              </div>
             ) : null}
             {onShift ? (
               <DeskField
