@@ -7,6 +7,7 @@ export function isOffEntry(entry: WorkEntryRow) {
     asNumber(entry.tips) === 0 &&
     asNumber(entry.hours) === 0 &&
     asNumber(entry.km) === 0 &&
+    asNumber(entry.liters_per_100km) === 0 &&
     asNumber(entry.orders) === 0 &&
     asNumber(entry.fuel_liters) === 0 &&
     asNumber(entry.fuel_price_per_liter) === 0 &&

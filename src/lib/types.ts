@@ -15,6 +15,7 @@ export type WorkEntryRow = {
   tips: number
   hours: number
   km: number
+  liters_per_100km: number
   orders: number
 
   fuel_liters: number

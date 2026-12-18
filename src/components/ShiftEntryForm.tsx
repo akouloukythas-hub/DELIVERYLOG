@@ -19,6 +19,7 @@ export type EntryDraft = {
   tips: string
   hours: string
   km: string
+  liters_per_100km: string
   orders: string
   fuel_liters: string
   fuel_price_per_liter: string
@@ -533,6 +534,14 @@ export function ShiftEntryForm({
                   onChange={(value) => onChange('km', value)}
                 />
               </FormRow>
+              <FormRow label="Λίτρα / 100 km">
+                <PillInput
+                  label="Λίτρα / 100 km"
+                  value={draft.liters_per_100km}
+                  suffix="L"
+                  onChange={(value) => onChange('liters_per_100km', value)}
+                />
+              </FormRow>
               <div className="px-4 py-3">
                 <ExtrasToggle open={extrasOpen} onClick={() => setExtrasOpen((open) => !open)} />
                 {extrasOpen ? (
@@ -695,6 +704,12 @@ export function ShiftEntryForm({
               onChange={(value) => onChange('km', value)}
             />
             <DeskField
+              label="Λίτρα / 100 km"
+              value={draft.liters_per_100km}
+              suffix="L"
+              onChange={(value) => onChange('liters_per_100km', value)}
+            />
+            <DeskField
               label="Καύσιμα (€)"
               value={draft.fuel_cost}
               suffix="€"
@@ -774,6 +789,7 @@ function entryDraftReady(draft: EntryDraft) {
     'tips',
     'hours',
     'km',
+    'liters_per_100km',
     'orders',
     'fuel_liters',
     'fuel_price_per_liter',

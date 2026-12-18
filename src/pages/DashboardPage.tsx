@@ -118,14 +118,22 @@ function entryKeys(entries: WorkEntryRow[], grain: 'day' | 'month') {
 
 function timeSeries(entries: WorkEntryRow[], grain: 'day' | 'month', startDate: string, endDate: string) {
   const keys = entryKeys(entries, grain)
-  const buckets = new Map(keys.map((key) => [key, { revenue: 0, fuel: 0, liters: 0, km: 0 }]))
+  const buckets = new Map(
+    keys.map((key) => [key, { revenue: 0, fuel: 0, km: 0, consumption: 0, consumptionWeight: 0 }]),
+  )
   for (const entry of entries) {
     const bucket = buckets.get(grain === 'month' ? entry.date.slice(0, 7) : entry.date.slice(0, 10))
     if (!bucket) continue
     bucket.revenue += entryRevenue(entry)
     bucket.fuel += entryFuelCost(entry)
-    bucket.liters += asNumber(entry.fuel_liters)
-    bucket.km += asNumber(entry.km)
+    const km = asNumber(entry.km)
+    bucket.km += km
+    const reading = asNumber(entry.liters_per_100km)
+    if (reading > 0) {
+      const weight = km > 0 ? km : 1
+      bucket.consumption += reading * weight
+      bucket.consumptionWeight += weight
+    }
   }
   const sameMonth = startDate.slice(0, 7) === endDate.slice(0, 7)
   return keys.map((key) => {
@@ -134,7 +142,7 @@ function timeSeries(entries: WorkEntryRow[], grain: 'day' | 'month', startDate: 
       label: grain === 'month' ? bucketLabel(key) : dayLabel(parseISO(key), sameMonth),
       revenue: row.revenue,
       fuel: row.fuel,
-      litersPer100: row.km > 0 ? (row.liters / row.km) * 100 : 0,
+      litersPer100: row.consumptionWeight > 0 ? row.consumption / row.consumptionWeight : 0,
       eurPer100: row.km > 0 ? (row.fuel / row.km) * 100 : 0,
     }
   })
@@ -673,7 +681,7 @@ export function DashboardPage() {
 
         <ChartCard
           title="Κατανάλωση"
-          subtitle="Λίτρα και κόστος καυσίμου ανά 100 km."
+          subtitle="Λίτρα/100 km όπως τα γράφεις στη βάρδια, και κόστος καυσίμου ανά 100 km."
           isLoading={isLoading}
           empty={isEmpty}
           rangeLabel={committedPeriod.shortLabel}

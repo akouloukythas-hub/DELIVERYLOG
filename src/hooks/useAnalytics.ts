@@ -43,8 +43,17 @@ export function computeAnalytics(entries: WorkEntryRow[]) {
   const avgHourly = safeRatio(totalComp, totalHours)
 
   const totalKm = sumBy(entries, (e) => e.km)
-  const fuelLiters = sumBy(entries, (e) => e.fuel_liters)
-  const avgConsumptionPer100 = safeRatio(fuelLiters * 100, totalKm)
+  let consumption = 0
+  let consumptionWeight = 0
+  for (const entry of entries) {
+    const reading = asNumber(entry.liters_per_100km)
+    if (!(reading > 0)) continue
+    const km = asNumber(entry.km)
+    const weight = km > 0 ? km : 1
+    consumption += reading * weight
+    consumptionWeight += weight
+  }
+  const avgConsumptionPer100 = consumptionWeight > 0 ? consumption / consumptionWeight : 0
   const costPerKm = safeRatio(totalExpenses, totalKm)
 
   const totalOrders = sumBy(entries, (e) => e.orders)
