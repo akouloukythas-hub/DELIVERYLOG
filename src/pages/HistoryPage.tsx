@@ -430,6 +430,7 @@ export function HistoryPage() {
           <DialogTitle className="sr-only md:hidden">Επεξεργασία βάρδιας</DialogTitle>
           <DialogDescription className="sr-only md:hidden">Ημερομηνία, τύπος βάρδιας και ποσά.</DialogDescription>
           <ShiftEntryForm
+            key={form.editing?.id ?? 'edit'}
             editing
             draft={form.draft}
             dayKind={form.dayKind}

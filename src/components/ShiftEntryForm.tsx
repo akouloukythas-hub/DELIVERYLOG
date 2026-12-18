@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Briefcase, Check, Confetti, GearSix, Moon, Plus, X } from '@phosphor-icons/react'
+import { Briefcase, Check, Clock, Confetti, GearSix, Moon, Plus, X } from '@phosphor-icons/react'
 import { format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { entryNet, percentDelta } from '../hooks/useAnalytics'
@@ -327,7 +327,13 @@ const DAY_TILES = [
   ['off', 'Ρεπό', Moon],
 ] as const
 
-function PresetStrip({
+function hoursShort(value: unknown) {
+  const n = asNumber(value)
+  if (!(n > 0)) return ''
+  return `${new Intl.NumberFormat('el-GR', { maximumFractionDigits: 2 }).format(n)}h`
+}
+
+function PresetPicker({
   selectedId,
   onApply,
   onClear,
@@ -339,30 +345,55 @@ function PresetStrip({
   const { query, presets, isLoading } = useShiftPresets()
 
   if (isLoading) {
-    return <div className="h-9 animate-pulse rounded-full bg-[var(--bg-subtle)]" aria-hidden />
+    return (
+      <div className="space-y-2" aria-hidden>
+        <div className="h-4 w-28 animate-pulse rounded bg-[var(--bg-subtle)]" />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="h-14 animate-pulse rounded-xl bg-[var(--bg-subtle)]" />
+          <div className="h-14 animate-pulse rounded-xl bg-[var(--bg-subtle)]" />
+          <div className="hidden h-14 animate-pulse rounded-xl bg-[var(--bg-subtle)] sm:block" />
+        </div>
+      </div>
+    )
   }
 
   if (query.isError || presets.length === 0) {
     return (
-      <Link
-        to="/settings#shift-presets"
-        className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
-      >
-        Προαποθηκευμένες βάρδιες
-      </Link>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-[var(--text-secondary)]">Γρήγορο ωράριο</span>
+        <Link
+          to="/settings#shift-presets"
+          className="inline-flex min-h-11 -my-2 items-center gap-1 text-xs font-medium text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline md:min-h-9 md:-my-1.5"
+        >
+          <GearSix weight="regular" size={14} aria-hidden />
+          Προσθήκη βαρδιών
+        </Link>
+      </div>
     )
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-[var(--text-secondary)]">Γρήγορο ωράριο</span>
+        <Link
+          to="/settings#shift-presets"
+          className="inline-flex min-h-11 -my-2 items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] md:min-h-9 md:-my-1.5"
+        >
+          <GearSix weight="regular" size={14} aria-hidden />
+          Διαχείριση
+        </Link>
+      </div>
       <div
-        className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-3"
         role="group"
         aria-label="Προαποθηκευμένες βάρδιες"
       >
         {presets.map((preset) => {
           const active = preset.id === selectedId
           const range = clockRangeLabel(preset.start_time, preset.end_time)
+          const duration = hoursShort(preset.duration_hours)
+          const meta = [range, duration].filter(Boolean).join(' · ')
           return (
             <button
               key={preset.id}
@@ -371,28 +402,37 @@ function PresetStrip({
               onClick={() => (active ? onClear() : onApply(preset))}
               className={
                 active
-                  ? 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-3 text-sm font-medium text-[var(--text-primary)]'
-                  : 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-[var(--shadow)]'
+                  ? 'flex min-h-14 flex-col items-start justify-center gap-0.5 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-3 py-2 text-left text-[var(--text-primary)] transition-colors'
+                  : 'flex min-h-14 flex-col items-start justify-center gap-0.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-left text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
               }
             >
-              {preset.color ? (
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: preset.color }} aria-hidden />
-              ) : null}
-              <span className="whitespace-nowrap tabular-nums">
-                {preset.name}
-                {range ? ` · ${range}` : ''}
+              <span className="flex w-full min-w-0 items-center gap-1.5">
+                {preset.color ? (
+                  <span
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: preset.color }}
+                    aria-hidden
+                  />
+                ) : null}
+                <span
+                  className={
+                    active
+                      ? 'truncate text-sm font-semibold text-[var(--text-primary)]'
+                      : 'truncate text-sm font-medium text-[var(--text-primary)]'
+                  }
+                >
+                  {preset.name}
+                </span>
               </span>
+              {meta ? (
+                <span className="w-full truncate text-xs text-[var(--text-secondary)] tabular-nums">
+                  {meta}
+                </span>
+              ) : null}
             </button>
           )
         })}
       </div>
-      <Link
-        to="/settings#shift-presets"
-        className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-      >
-        <GearSix weight="regular" size={14} aria-hidden />
-        Διαχείριση
-      </Link>
     </div>
   )
 }
@@ -432,6 +472,12 @@ export function ShiftEntryForm({
 }) {
   const [dateOpen, setDateOpen] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(() => editing && hasExtraExpenses(draft))
+  const [isTimeExpanded, setIsTimeExpanded] = useState(false)
+  const [seenPresetId, setSeenPresetId] = useState(draft.preset_id)
+  if (draft.preset_id !== seenPresetId) {
+    setSeenPresetId(draft.preset_id)
+    setIsTimeExpanded(false)
+  }
   const expenseSignature = [
     draft.fuel_price_per_liter,
     draft.fuel_liters,
@@ -451,6 +497,20 @@ export function ShiftEntryForm({
   const onShift = dayKind !== 'off'
   const ready = entryDraftReady(draft) && !saving
   const holidayRate = asNumber(settings?.holiday_hourly_rate)
+  const clockRange = clockRangeLabel(draft.start_time, draft.end_time)
+  const hasPresetClock = Boolean(draft.preset_id) && Boolean(clockRange)
+  const timeCollapsed = hasPresetClock && !isTimeExpanded
+  const draftHoursLabel = hoursShort(draft.hours)
+
+  function handleApplyPreset(preset: ShiftPreset) {
+    setIsTimeExpanded(false)
+    onApplyPreset(preset)
+  }
+
+  function handleClearPreset() {
+    setIsTimeExpanded(false)
+    onClearPreset()
+  }
 
   return (
     <>
@@ -519,13 +579,6 @@ export function ShiftEntryForm({
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {onShift ? (
-          <PresetStrip
-            selectedId={draft.preset_id}
-            onApply={onApplyPreset}
-            onClear={onClearPreset}
-          />
-        ) : null}
         <section className="overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[var(--shadow)]">
           <div className="divide-y divide-[var(--border-default)]">
             <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
@@ -575,8 +628,49 @@ export function ShiftEntryForm({
               </FormRow>
             ) : null}
             {onShift ? (
+              <div className="px-4 py-3">
+                <PresetPicker
+                  selectedId={draft.preset_id}
+                  onApply={handleApplyPreset}
+                  onClear={handleClearPreset}
+                />
+              </div>
+            ) : null}
+            {onShift && timeCollapsed ? (
+              <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
+                <div className="min-w-0">
+                  <div className="text-sm text-[var(--text-primary)]">Ωράριο</div>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                    <Clock weight="regular" size={14} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+                    <span>
+                      {clockRange}
+                      {draftHoursLabel ? ` · ${draftHoursLabel}` : ''}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTimeExpanded(true)}
+                  className="min-h-11 shrink-0 rounded-xl bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-primary)]"
+                >
+                  Αλλαγή
+                </button>
+              </div>
+            ) : null}
+            {onShift && !timeCollapsed ? (
               <div className="grid gap-2 px-4 py-3">
-                <span className="text-sm text-[var(--text-primary)]">Ώρα έναρξης</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-[var(--text-primary)]">Ώρα έναρξης</span>
+                  {hasPresetClock ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsTimeExpanded(false)}
+                      className="min-h-11 -my-2 px-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      Σύμπτυξη
+                    </button>
+                  ) : null}
+                </div>
                 <TimeWheelField
                   label="Ώρα έναρξης"
                   value={draft.start_time}
@@ -584,7 +678,7 @@ export function ShiftEntryForm({
                 />
               </div>
             ) : null}
-            {onShift ? (
+            {onShift && !timeCollapsed ? (
               <div className="grid gap-2 px-4 py-3">
                 <span className="text-sm text-[var(--text-primary)]">Ώρα λήξης</span>
                 <TimeWheelField
@@ -714,9 +808,6 @@ export function ShiftEntryForm({
 
     <div className="hidden md:flex md:min-h-0 md:flex-auto md:flex-col">
       <div className={editing ? 'min-h-0 flex-auto space-y-4 overflow-y-auto pr-1' : 'space-y-4'}>
-        {onShift ? (
-          <PresetStrip selectedId={draft.preset_id} onApply={onApplyPreset} onClear={onClearPreset} />
-        ) : null}
         <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Τύπος ημέρας">
           {DAY_TILES.map(([id, label, Icon]) => {
             const active = dayKind === id
@@ -772,24 +863,62 @@ export function ShiftEntryForm({
               </div>
             ) : null}
             {onShift ? (
-              <div className="grid gap-1 self-start">
-                <span className="text-xs text-[var(--text-secondary)]">Ώρα έναρξης</span>
-                <TimeWheelField
-                  label="Ώρα έναρξης"
-                  value={draft.start_time}
-                  onChange={(value) => onChange('start_time', value)}
+              <div className="border-t border-[var(--border-default)] pt-3 sm:col-span-2">
+                <PresetPicker
+                  selectedId={draft.preset_id}
+                  onApply={handleApplyPreset}
+                  onClear={handleClearPreset}
                 />
               </div>
             ) : null}
-            {onShift ? (
-              <div className="grid gap-1 self-start">
-                <span className="text-xs text-[var(--text-secondary)]">Ώρα λήξης</span>
-                <TimeWheelField
-                  label="Ώρα λήξης"
-                  value={draft.end_time}
-                  onChange={(value) => onChange('end_time', value)}
-                />
+            {onShift && timeCollapsed ? (
+              <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-[var(--bg-subtle)] px-3 py-2 sm:col-span-2">
+                <div className="flex min-w-0 items-center gap-2 text-sm text-[var(--text-primary)] tabular-nums">
+                  <Clock weight="regular" size={16} className="shrink-0 text-[var(--text-secondary)]" aria-hidden />
+                  <span className="truncate font-medium">{clockRange}</span>
+                  {draftHoursLabel ? (
+                    <span className="shrink-0 text-xs text-[var(--text-secondary)]">· {draftHoursLabel}</span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTimeExpanded(true)}
+                  className="min-h-9 shrink-0 rounded-lg px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                >
+                  Αλλαγή ωραρίου
+                </button>
               </div>
+            ) : null}
+            {onShift && !timeCollapsed ? (
+              <>
+                <div className="grid gap-1 self-start">
+                  <span className="text-xs text-[var(--text-secondary)]">Ώρα έναρξης</span>
+                  <TimeWheelField
+                    label="Ώρα έναρξης"
+                    value={draft.start_time}
+                    onChange={(value) => onChange('start_time', value)}
+                  />
+                </div>
+                <div className="grid gap-1 self-start">
+                  <span className="text-xs text-[var(--text-secondary)]">Ώρα λήξης</span>
+                  <TimeWheelField
+                    label="Ώρα λήξης"
+                    value={draft.end_time}
+                    onChange={(value) => onChange('end_time', value)}
+                  />
+                </div>
+                {hasPresetClock ? (
+                  <div className="-mt-1 flex justify-end sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsTimeExpanded(false)}
+                      className="min-h-9 rounded-lg px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    >
+                      Σύμπτυξη ωραρίου
+                    </button>
+                  </div>
+                ) : null}
+              </>
             ) : null}
             {onShift ? (
               <DeskField
