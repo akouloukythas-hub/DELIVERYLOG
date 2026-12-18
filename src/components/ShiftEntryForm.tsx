@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Briefcase, Check, Confetti, Moon, Plus, X } from '@phosphor-icons/react'
+import { Briefcase, Check, Confetti, GearSix, Moon, Plus, X } from '@phosphor-icons/react'
 import { format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { entryNet, percentDelta } from '../hooks/useAnalytics'
+import { useShiftPresets } from '../hooks/useShiftPresets'
 import { asNumber } from '../lib/number'
+import { clockRangeLabel } from '../lib/shiftDuration'
 import type { WorkspaceSettings } from '../hooks/useWorkspaceSettings'
-import type { WorkEntryRow } from '../lib/types'
+import type { ShiftPreset, WorkEntryRow } from '../lib/types'
 import { InlineCalendar } from './InlineCalendar'
 import { Switch } from './ui/switch'
 import { DeltaPill } from './ui/DeltaPill'
@@ -26,6 +29,9 @@ export type EntryDraft = {
   fuel_cost: string
   service_cost: string
   fixed_cost: string
+  start_time: string
+  end_time: string
+  preset_id: string
 }
 
 function draftNumber(raw: string) {
@@ -316,6 +322,96 @@ const DAY_TILES = [
   ['off', 'Ρεπό', Moon],
 ] as const
 
+function TimePill({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <input
+      type="time"
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="min-h-9 rounded-xl bg-[var(--bg-subtle)] px-3 py-1.5 text-sm text-[var(--text-primary)] tabular-nums outline-none"
+    />
+  )
+}
+
+function PresetStrip({
+  selectedId,
+  onApply,
+  onClear,
+}: {
+  selectedId: string
+  onApply: (preset: ShiftPreset) => void
+  onClear: () => void
+}) {
+  const { query, presets, isLoading } = useShiftPresets()
+
+  if (isLoading) {
+    return <div className="h-9 animate-pulse rounded-full bg-[var(--bg-subtle)]" aria-hidden />
+  }
+
+  if (query.isError || presets.length === 0) {
+    return (
+      <Link
+        to="/settings#shift-presets"
+        className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
+      >
+        Προαποθηκευμένες βάρδιες
+      </Link>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <div
+        className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1"
+        role="group"
+        aria-label="Προαποθηκευμένες βάρδιες"
+      >
+        {presets.map((preset) => {
+          const active = preset.id === selectedId
+          const range = clockRangeLabel(preset.start_time, preset.end_time)
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => (active ? onClear() : onApply(preset))}
+              className={
+                active
+                  ? 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-3 text-sm font-medium text-[var(--text-primary)]'
+                  : 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-secondary)] shadow-[var(--shadow)]'
+              }
+            >
+              {preset.color ? (
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: preset.color }} aria-hidden />
+              ) : null}
+              <span className="whitespace-nowrap tabular-nums">
+                {preset.name}
+                {range ? ` · ${range}` : ''}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <Link
+        to="/settings#shift-presets"
+        className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      >
+        <GearSix weight="regular" size={14} aria-hidden />
+        Διαχείριση
+      </Link>
+    </div>
+  )
+}
+
 export function ShiftEntryForm({
   editing,
   draft,
@@ -330,6 +426,8 @@ export function ShiftEntryForm({
   onDayKind,
   onHoliday,
   onChange,
+  onApplyPreset,
+  onClearPreset,
 }: {
   editing: boolean
   draft: EntryDraft
@@ -344,6 +442,8 @@ export function ShiftEntryForm({
   onDayKind: (kind: 'normal' | 'holiday' | 'off') => void
   onHoliday: (holiday: boolean) => void
   onChange: (key: keyof EntryDraft, value: string) => void
+  onApplyPreset: (preset: ShiftPreset) => void
+  onClearPreset: () => void
 }) {
   const [dateOpen, setDateOpen] = useState(false)
   const [notes, setNotes] = useState('')
@@ -425,6 +525,13 @@ export function ShiftEntryForm({
       </header>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {onShift ? (
+          <PresetStrip
+            selectedId={draft.preset_id}
+            onApply={onApplyPreset}
+            onClear={onClearPreset}
+          />
+        ) : null}
         <section className="overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-[var(--shadow)]">
           <div className="divide-y divide-[var(--border-default)]">
             <div className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
@@ -468,6 +575,24 @@ export function ShiftEntryForm({
                   checked={dayKind === 'holiday'}
                   onCheckedChange={onHoliday}
                   aria-label="Αργία"
+                />
+              </FormRow>
+            ) : null}
+            {onShift ? (
+              <FormRow label="Ώρα έναρξης">
+                <TimePill
+                  label="Ώρα έναρξης"
+                  value={draft.start_time}
+                  onChange={(value) => onChange('start_time', value)}
+                />
+              </FormRow>
+            ) : null}
+            {onShift ? (
+              <FormRow label="Ώρα λήξης">
+                <TimePill
+                  label="Ώρα λήξης"
+                  value={draft.end_time}
+                  onChange={(value) => onChange('end_time', value)}
                 />
               </FormRow>
             ) : null}
@@ -603,6 +728,11 @@ export function ShiftEntryForm({
     </div>
 
     <div className="hidden md:block">
+      {onShift ? (
+        <div className="mb-4">
+          <PresetStrip selectedId={draft.preset_id} onApply={onApplyPreset} onClear={onClearPreset} />
+        </div>
+      ) : null}
       {!editing ? (
         <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Τύπος ημέρας">
           {DAY_TILES.map(([id, label, Icon]) => {
@@ -656,6 +786,26 @@ export function ShiftEntryForm({
               inputMode="text"
               onChange={(value) => onChange('platform', value)}
             />
+            {onShift ? (
+              <label className="grid gap-1">
+                <span className="text-xs text-[var(--text-secondary)]">Ώρα έναρξης</span>
+                <TimePill
+                  label="Ώρα έναρξης"
+                  value={draft.start_time}
+                  onChange={(value) => onChange('start_time', value)}
+                />
+              </label>
+            ) : null}
+            {onShift ? (
+              <label className="grid gap-1">
+                <span className="text-xs text-[var(--text-secondary)]">Ώρα λήξης</span>
+                <TimePill
+                  label="Ώρα λήξης"
+                  value={draft.end_time}
+                  onChange={(value) => onChange('end_time', value)}
+                />
+              </label>
+            ) : null}
             {onShift ? (
               <DeskField
                 label="Ώρες"

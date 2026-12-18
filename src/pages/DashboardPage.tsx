@@ -30,6 +30,7 @@ import { el } from 'date-fns/locale'
 import { usePageChrome } from '../components/page-chrome-context'
 import { cn } from '../lib/utils'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
+import { ShiftPerformanceCard } from '../components/ShiftPerformanceCard'
 import { DeltaPill } from '../components/ui/DeltaPill'
 import { MetricValue } from '../components/ui/MetricValue'
 import { useActiveWorkspaceId } from '../hooks/useActiveWorkspaceId'
@@ -730,6 +731,11 @@ export function DashboardPage() {
           </ResponsiveContainer>
         </ChartCard>
       </div>
+      <ShiftPerformanceCard
+        entries={entries}
+        entriesLoading={isLoading}
+        rangeLabel={committedPeriod.shortLabel}
+      />
     </section>
   )
 }

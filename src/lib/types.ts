@@ -23,7 +23,23 @@ export type WorkEntryRow = {
   service_cost: number
   fixed_cost: number
 
+  preset_id: string | null
+  start_time: string | null
+  end_time: string | null
+
   created_at: string
   updated_at: string
+}
+
+export type ShiftPreset = {
+  id: string
+  user_id: string
+  name: string
+  start_time: string
+  end_time: string
+  duration_hours: number
+  color: string | null
+  sort_order: number
+  created_at: string
 }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { QueryErrorBanner } from '../components/QueryErrorBanner'
+import { ShiftPresetsSection } from '../components/ShiftPresetsSection'
 import { useWorkspaceSettings } from '../hooks/useWorkspaceSettings'
 import { asNumber } from '../lib/number'
 
@@ -112,6 +113,7 @@ export function SettingsPage() {
           </button>
         </div>
       </form>
+      <ShiftPresetsSection />
     </section>
   )
 }

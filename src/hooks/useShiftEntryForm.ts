@@ -2,8 +2,9 @@ import { useCallback, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import type { EntryDraft } from '../components/ShiftEntryForm'
+import { durationHours, formatClock, toDbTime } from '../lib/shiftDuration'
 import { asNumber } from '../lib/number'
-import type { WorkEntryRow } from '../lib/types'
+import type { ShiftPreset, WorkEntryRow } from '../lib/types'
 import { useDbUserId } from './useDbUserId'
 import { useWorkEntries } from './useWorkEntries'
 import { useWorkspaceSettings, type WorkspaceSettings } from './useWorkspaceSettings'
@@ -47,6 +48,9 @@ function createEmptyDraft(): EntryDraft {
     fuel_cost: '',
     service_cost: '0',
     fixed_cost: '0',
+    start_time: '',
+    end_time: '',
+    preset_id: '',
   }
 }
 
@@ -132,6 +136,9 @@ export function useShiftEntryForm() {
       })(),
       service_cost: draftAmount(entry.service_cost),
       fixed_cost: draftAmount(entry.fixed_cost),
+      start_time: formatClock(entry.start_time),
+      end_time: formatClock(entry.end_time),
+      preset_id: entry.preset_id ?? '',
     })
     setIsOpen(true)
   }
@@ -152,6 +159,9 @@ export function useShiftEntryForm() {
       fuel_cost: '',
       service_cost: '0',
       fixed_cost: '0',
+      start_time: '',
+      end_time: '',
+      preset_id: '',
     }))
   }
 
@@ -161,8 +171,17 @@ export function useShiftEntryForm() {
     setDraft((current) => {
       if (current[key] === value) return current
       const next = { ...current, [key]: value }
-      if (key === 'hours' && !editing && !wageTouched) {
-        const wage = wageFromHours(value, isHoliday, settings)
+      let hoursChanged = key === 'hours'
+      if ((key === 'start_time' || key === 'end_time') && next.start_time && next.end_time) {
+        const hours = durationHours(next.start_time, next.end_time)
+        if (hours != null) {
+          const hoursText = String(hours)
+          hoursChanged = next.hours !== hoursText
+          next.hours = hoursText
+        }
+      }
+      if (hoursChanged && !editing && !wageTouched) {
+        const wage = wageFromHours(next.hours, isHoliday, settings)
         if (wage != null) next.daily_wage = wage
       }
       if (key === 'fuel_cost' || key === 'fuel_price_per_liter') {
@@ -171,6 +190,28 @@ export function useShiftEntryForm() {
       }
       return next
     })
+  }
+
+  function applyPreset(preset: ShiftPreset) {
+    const hours = String(asNumber(preset.duration_hours))
+    setDraft((current) => {
+      const next = {
+        ...current,
+        preset_id: preset.id,
+        start_time: formatClock(preset.start_time),
+        end_time: formatClock(preset.end_time),
+        hours,
+      }
+      if (!editing && !wageTouched) {
+        const wage = wageFromHours(hours, isHoliday, settings)
+        if (wage != null) next.daily_wage = wage
+      }
+      return next
+    })
+  }
+
+  function clearPreset() {
+    setDraft((current) => ({ ...current, preset_id: '' }))
   }
 
   function onShiftMode(mode: 'shift' | 'off') {
@@ -237,6 +278,9 @@ export function useShiftEntryForm() {
         fuel_price_per_liter: numbers.fuel_price_per_liter,
         service_cost: numbers.service_cost,
         fixed_cost: numbers.fixed_cost,
+        preset_id: draft.preset_id.trim() || null,
+        start_time: toDbTime(draft.start_time),
+        end_time: toDbTime(draft.end_time),
       }
 
       if (editing) {
@@ -275,6 +319,8 @@ export function useShiftEntryForm() {
     openCreate,
     openEdit,
     updateDraft,
+    applyPreset,
+    clearPreset,
     onShiftMode,
     selectDayKind,
     submit,

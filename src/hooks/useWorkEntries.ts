@@ -14,7 +14,7 @@ export type WorkEntriesFilter = {
 const PAGE_SIZE = 1000
 const MAX_ROWS = 20000
 const WORK_ENTRY_COLUMNS =
-  'id,workspace_id,user_id,date,platform,daily_wage,tips,hours,km,liters_per_100km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost,created_at,updated_at'
+  'id,workspace_id,user_id,date,platform,daily_wage,tips,hours,km,liters_per_100km,orders,fuel_liters,fuel_price_per_liter,service_cost,fixed_cost,preset_id,start_time,end_time,created_at,updated_at'
 
 export function useWorkEntries(filter: WorkEntriesFilter = {}) {
   const supabase = useSupabase()

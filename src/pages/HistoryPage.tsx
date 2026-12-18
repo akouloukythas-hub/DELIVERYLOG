@@ -427,6 +427,8 @@ export function HistoryPage() {
             onDayKind={form.selectDayKind}
             onHoliday={(holiday) => form.selectDayKind(holiday ? 'holiday' : 'normal')}
             onChange={form.updateDraft}
+            onApplyPreset={form.applyPreset}
+            onClearPreset={form.clearPreset}
           />
         </DialogContent>
       </Dialog>
