@@ -24,6 +24,7 @@ import {
 } from '../components/ui/dialog'
 import { entryNet } from '../hooks/useAnalytics'
 import { useShiftEntryForm } from '../hooks/useShiftEntryForm'
+import { useShiftPresets } from '../hooks/useShiftPresets'
 import { useWorkEntries } from '../hooks/useWorkEntries'
 import { asNumber } from '../lib/number'
 import { isOffEntry } from '../lib/workEntry'
@@ -121,7 +122,12 @@ function weekBuckets(entries: WorkEntryRow[], sort: { key: SortKey; dir: SortDir
 
 export function HistoryPage() {
   const { listQuery, deleteMutation } = useWorkEntries()
+  const { presets } = useShiftPresets()
   const form = useShiftEntryForm()
+  const presetById = useMemo(
+    () => new Map(presets.map((preset) => [preset.id, preset])),
+    [presets],
+  )
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'date', dir: 'desc' })
   const [month, setMonth] = useState<string | null>(null)
   const [monthOpen, setMonthOpen] = useState(false)
@@ -280,15 +286,20 @@ export function HistoryPage() {
                   </div>
                 </div>
                 <ul className="divide-y divide-[var(--border-default)] px-4 sm:hidden">
-                  {week.items.map((entry) => (
-                    <li key={entry.id}>
-                      <EntryMobileRow
-                        entry={entry}
-                        onOpen={() => form.openEdit(entry)}
-                        onDelete={() => setPendingDelete(entry)}
-                      />
-                    </li>
-                  ))}
+                  {week.items.map((entry) => {
+                    const preset = entry.preset_id ? presetById.get(entry.preset_id) ?? null : null
+                    return (
+                      <li key={entry.id}>
+                        <EntryMobileRow
+                          entry={entry}
+                          presetColor={preset?.color}
+                          presetName={preset?.name}
+                          onOpen={() => form.openEdit(entry)}
+                          onDelete={() => setPendingDelete(entry)}
+                        />
+                      </li>
+                    )
+                  })}
                 </ul>
                 <div className="hidden px-4 sm:block md:px-5">
                   <table className="w-full table-fixed border-collapse text-left text-sm">
@@ -353,14 +364,19 @@ export function HistoryPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {week.items.map((entry) => (
-                        <HistoryTableRow
-                          key={entry.id}
-                          entry={entry}
-                          onOpen={() => form.openEdit(entry)}
-                          onDelete={() => setPendingDelete(entry)}
-                        />
-                      ))}
+                      {week.items.map((entry) => {
+                        const preset = entry.preset_id ? presetById.get(entry.preset_id) ?? null : null
+                        return (
+                          <HistoryTableRow
+                            key={entry.id}
+                            entry={entry}
+                            presetColor={preset?.color}
+                            presetName={preset?.name}
+                            onOpen={() => form.openEdit(entry)}
+                            onDelete={() => setPendingDelete(entry)}
+                          />
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -672,17 +688,35 @@ function SortCaret({ active, ascending }: { active: boolean; ascending: boolean 
 
 function HistoryTableRow({
   entry,
+  presetColor,
+  presetName,
   onOpen,
   onDelete,
 }: {
   entry: WorkEntryRow
+  presetColor?: string | null
+  presetName?: string | null
   onOpen: () => void
   onDelete: () => void
 }) {
+  const off = isOffEntry(entry)
   const dateLabel = format(parseISO(entry.date.slice(0, 10)), 'd MMM yyyy', { locale: el })
   return (
     <tr onClick={onOpen} onDoubleClick={onOpen} className="cursor-pointer hover:bg-[var(--bg-subtle)] last:[&>td]:border-b-0">
-      <td className={cn(CELL, 'text-left font-medium')}>{dateLabel}</td>
+      <td className={cn(CELL, 'text-left font-medium')}>
+        <span className="inline-flex max-w-full items-center gap-2">
+          <span className="truncate">{dateLabel}</span>
+          {!off && presetColor ? (
+            <span
+              role="img"
+              aria-label={presetName ? `Βάρδια: ${presetName}` : 'Προαποθηκευμένη βάρδια'}
+              title={presetName ?? undefined}
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: presetColor }}
+            />
+          ) : null}
+        </span>
+      </td>
       <td className={cn(CELL, 'text-left text-[var(--text-secondary)]')}>{entry.platform?.trim() || '—'}</td>
       <td className={cn(CELL, 'text-right font-medium tabular-nums')}>{money(entryNet(entry))}</td>
       <td className={cn(CELL, 'text-right text-[var(--text-secondary)] tabular-nums')}>{num(asNumber(entry.hours))}</td>

@@ -31,10 +31,14 @@ function metaLine(entry: WorkEntryRow) {
 
 export function EntryMobileRow({
   entry,
+  presetColor,
+  presetName,
   onOpen,
   onDelete,
 }: {
   entry: WorkEntryRow
+  presetColor?: string | null
+  presetName?: string | null
   onOpen?: () => void
   onDelete?: () => void
 }) {
@@ -48,6 +52,15 @@ export function EntryMobileRow({
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm font-medium text-[var(--text-primary)]">{dateLabel}</span>
+          {!off && presetColor ? (
+            <span
+              role="img"
+              aria-label={presetName ? `Βάρδια: ${presetName}` : 'Προαποθηκευμένη βάρδια'}
+              title={presetName ?? undefined}
+              className="size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: presetColor }}
+            />
+          ) : null}
           {off ? (
             <span className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
               Ρεπό
