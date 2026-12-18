@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 const DEFAULT_ROW = 44
 const VISIBLE = 5
@@ -19,6 +19,8 @@ export function CylinderWheel({
   row = DEFAULT_ROW,
   showBand = true,
   notchRows = 1,
+  loop = false,
+  cssSnap = true,
 }: {
   items: WheelItem[]
   value: string
@@ -29,6 +31,8 @@ export function CylinderWheel({
   row?: number
   showBand?: boolean
   notchRows?: number
+  loop?: boolean
+  cssSnap?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const settleTimer = useRef(0)
@@ -36,7 +40,18 @@ export function CylinderWheel({
   const onChangeRef = useRef(onChange)
   const onPickRef = useRef(onPick)
   const draggingRef = useRef(false)
+  const adjustingRef = useRef(false)
   const suppressClick = useRef(false)
+  const cycle = items.length
+  const repeats = loop && cycle > 0 ? 7 : 1
+  const middleCycle = Math.floor(repeats / 2)
+  const rendered = useMemo(
+    () =>
+      Array.from({ length: repeats }, (_, copy) =>
+        items.map((item) => ({ ...item, key: `${copy}:${item.value}` })),
+      ).flat(),
+    [items, repeats],
+  )
   const drag = useRef<{
     pointerId: number
     y: number
@@ -73,36 +88,81 @@ export function CylinderWheel({
       if (now < lockedUntil) return
       lockedUntil = now + 180
       const current = Math.round(node.scrollTop / row)
-      const next = Math.max(0, Math.min(items.length - 1, current + Math.sign(event.deltaY) * notchRows))
+      const stepped = current + Math.sign(event.deltaY) * Math.max(1, Math.round(notchRows))
+      const next = loop ? stepped : Math.max(0, Math.min(rendered.length - 1, stepped))
       window.clearTimeout(settleTimer.current)
-      node.scrollTo({ top: next * row, behavior: 'smooth' })
-      const item = items[next]
-      if (!item || item.value === valueRef.current) return
-      onChangeRef.current(item.value)
+      place(next, true)
     }
     node.addEventListener('wheel', onWheel, { passive: false })
     return () => node.removeEventListener('wheel', onWheel)
-  }, [items, notchRows, row])
+  }, [rendered, notchRows, row, loop, cycle, middleCycle])
+
+  function matchingIndex() {
+    const matches: number[] = []
+    rendered.forEach((item, index) => {
+      if (item.value === valueRef.current) matches.push(index)
+    })
+    if (matches.length === 0) return -1
+    return matches[Math.floor(matches.length / 2)] ?? -1
+  }
+
+  function recenter(index: number) {
+    if (!loop || cycle === 0) return Math.max(0, Math.min(rendered.length - 1, index))
+    const offset = ((index % cycle) + cycle) % cycle
+    return middleCycle * cycle + offset
+  }
+
+  function place(index: number, smooth: boolean) {
+    const node = scroller.current
+    if (!node || rendered.length === 0) return
+    const nearEdge = loop && (index < cycle || index >= rendered.length - cycle)
+    const target = nearEdge || !smooth ? recenter(index) : index
+    const top = target * row
+    const item = rendered[target]
+    if (smooth && !nearEdge) {
+      node.scrollTo({ top, behavior: 'smooth' })
+    } else {
+      adjustingRef.current = true
+      node.scrollTop = top
+      setScrollTop(top)
+      adjustingRef.current = false
+    }
+    if (item && item.value !== valueRef.current) onChangeRef.current(item.value)
+  }
 
   useLayoutEffect(() => {
-    const index = items.findIndex((item) => item.value === valueRef.current)
+    if (draggingRef.current) return
     const node = scroller.current
-    if (!node || index < 0) return
+    if (!node) return
+    const current = Math.round(node.scrollTop / row)
+    const currentItem = rendered[current]
+    const aligned = Math.abs(node.scrollTop - current * row) < 1
+    const parked = loop ? current === matchingIndex() : currentItem?.value === valueRef.current
+    if (parked && aligned) return
+    const index = matchingIndex()
+    if (index < 0) return
+    adjustingRef.current = true
     node.scrollTop = index * row
-    setScrollTop(index * row)
-  }, [items, row])
+    adjustingRef.current = false
+  }, [rendered, row, loop])
 
   function selectIndex(index: number) {
-    const clamped = Math.max(0, Math.min(items.length - 1, index))
-    const item = items[clamped]
+    const target = loop ? recenter(index) : Math.max(0, Math.min(rendered.length - 1, index))
+    const item = rendered[target]
     if (!item || item.value === valueRef.current) return
     onChange(item.value)
   }
 
   function settle() {
     const node = scroller.current
-    if (!node || draggingRef.current) return
-    selectIndex(Math.round(node.scrollTop / row))
+    if (!node || draggingRef.current || adjustingRef.current) return
+    const index = Math.round(node.scrollTop / row)
+    const target = recenter(index)
+    if (target !== index) {
+      place(target, false)
+      return
+    }
+    selectIndex(index)
   }
 
   function setSnap(node: HTMLDivElement, enabled: boolean) {
@@ -122,13 +182,18 @@ export function CylinderWheel({
     const fromScroll = Math.round(node.scrollTop / row)
     const index = Math.max(
       0,
-      Math.min(items.length - 1, state.moved || state.clicked == null ? fromScroll : state.clicked),
+      Math.min(rendered.length - 1, state.moved || state.clicked == null ? fromScroll : state.clicked),
     )
     if (state.moved) suppressClick.current = true
-    setSnap(node, true)
-    node.scrollTo({ top: index * row, behavior: state.moved ? 'smooth' : 'auto' })
-    selectIndex(index)
-    const picked = items[index]
+    const target = recenter(index)
+    if (cssSnap && state.moved && !loop) {
+      setSnap(node, true)
+      node.scrollTo({ top: target * row, behavior: 'smooth' })
+      selectIndex(target)
+    } else {
+      place(target, false)
+    }
+    const picked = rendered[target]
     if (!state.moved && state.clicked != null && picked) onPickRef.current?.(picked.value)
   }
 
@@ -205,33 +270,32 @@ export function CylinderWheel({
         }}
         onScroll={(event) => {
           setScrollTop(event.currentTarget.scrollTop)
-          if (draggingRef.current) return
+          if (draggingRef.current || adjustingRef.current) return
           window.clearTimeout(settleTimer.current)
           settleTimer.current = window.setTimeout(settle, 80)
         }}
-        className={`relative z-10 h-full cursor-grab overflow-y-auto overscroll-contain select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-          dragging ? 'cursor-grabbing snap-none' : 'snap-y snap-mandatory'
-        }`}
+        className={`relative z-10 h-full overflow-y-auto overscroll-contain select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+          dragging ? 'cursor-grabbing' : 'cursor-grab'
+        } ${!cssSnap || dragging ? 'snap-none' : 'snap-y snap-mandatory'}`}
         style={{
           maskImage: 'linear-gradient(to bottom, transparent, #000 16%, #000 84%, transparent)',
         }}
       >
         <div style={{ height: row * SIDE }} />
-        {items.map((item, index) => {
+        {rendered.map((item, index) => {
           const distance = (index * row - scrollTop) / row
           const angle = Math.max(-50, Math.min(50, distance * 20))
           const opacity = Math.max(0.28, 1 - Math.abs(distance) * 0.26)
           const selected = item.value === value
           return (
             <button
-              key={item.value}
+              key={item.key}
               type="button"
               data-wheel-index={index}
               aria-pressed={selected}
               onClick={() => {
                 if (suppressClick.current) return
-                scroller.current?.scrollTo({ top: index * row, behavior: 'smooth' })
-                selectIndex(index)
+                place(index, !loop)
                 onPickRef.current?.(item.value)
               }}
               className={`flex w-full snap-center items-center justify-center ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}

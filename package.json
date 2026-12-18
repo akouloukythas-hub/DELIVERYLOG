@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "verify:fast": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && eslint .",
     "preview": "vite preview",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "node -e \"if (require('fs').existsSync('.git')) require('child_process').execSync('git config core.hooksPath .githooks', { stdio: 'inherit' })\""
   },
   "dependencies": {
     "@clerk/backend": "^3.4.6",

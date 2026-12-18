@@ -15,10 +15,10 @@ const MINUTES = Array.from({ length: 60 }, (_, minute) => {
   return { value, label: value }
 })
 
-const PERIODS = [
+const PERIODS: { value: 'AM' | 'PM'; label: string }[] = [
   { value: 'AM', label: 'AM' },
   { value: 'PM', label: 'PM' },
-] as const
+]
 
 type Period = (typeof PERIODS)[number]['value']
 
@@ -86,7 +86,8 @@ export function TimeWheelField({
                 value={hour}
                 row={ROW}
                 showBand={false}
-                notchRows={1}
+                notchRows={2}
+                loop
                 ariaLabel={`${label}, ώρες`}
                 onChange={(nextHour) => commit(nextHour, minute, period, false)}
                 onPick={(nextHour) => commit(nextHour, minute, period, true)}
@@ -96,17 +97,19 @@ export function TimeWheelField({
                 value={minute}
                 row={ROW}
                 showBand={false}
-                notchRows={1}
+                notchRows={2}
+                loop
                 ariaLabel={`${label}, λεπτά`}
                 onChange={(nextMinute) => commit(hour, nextMinute, period, false)}
                 onPick={(nextMinute) => commit(hour, nextMinute, period, true)}
               />
               <CylinderWheel
-                items={[...PERIODS]}
+                items={PERIODS}
                 value={period}
                 row={ROW}
                 showBand={false}
                 notchRows={1}
+                cssSnap={false}
                 ariaLabel={`${label}, AM ή PM`}
                 onChange={(nextPeriod) => commit(hour, minute, nextPeriod as Period, false)}
                 onPick={(nextPeriod) => commit(hour, minute, nextPeriod as Period, true)}
