@@ -712,56 +712,45 @@ export function ShiftEntryForm({
       </div>
     </div>
 
-    <div className="hidden md:block">
-      {onShift ? (
-        <div className="mb-4">
+    <div className="hidden md:flex md:min-h-0 md:flex-auto md:flex-col">
+      <div className={editing ? 'min-h-0 flex-auto space-y-4 overflow-y-auto pr-1' : 'space-y-4'}>
+        {onShift ? (
           <PresetStrip selectedId={draft.preset_id} onApply={onApplyPreset} onClear={onClearPreset} />
+        ) : null}
+        <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Τύπος ημέρας">
+          {DAY_TILES.map(([id, label, Icon]) => {
+            const active = dayKind === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onDayKind(id)}
+                className={
+                  active
+                    ? 'grid min-h-16 place-items-center gap-1 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-2 py-3 text-sm font-semibold text-[var(--text-primary)]'
+                    : 'grid min-h-16 place-items-center gap-1 rounded-xl border border-transparent bg-[var(--bg-surface)] px-2 py-3 text-sm text-[var(--text-secondary)] shadow-[var(--shadow)]'
+                }
+              >
+                <Icon weight={active ? 'fill' : 'regular'} size={18} aria-hidden />
+                {label}
+              </button>
+            )
+          })}
         </div>
-      ) : null}
-      <div className="grid grid-cols-3 gap-2.5" role="group" aria-label="Τύπος ημέρας">
-        {DAY_TILES.map(([id, label, Icon]) => {
-          const active = dayKind === id
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onDayKind(id)}
-              className={
-                active
-                  ? 'grid min-h-16 place-items-center gap-1 rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-subtle)] px-2 py-3 text-sm font-semibold text-[var(--text-primary)]'
-                  : 'grid min-h-16 place-items-center gap-1 rounded-xl border border-transparent bg-[var(--bg-surface)] px-2 py-3 text-sm text-[var(--text-secondary)] shadow-[var(--shadow)]'
-              }
-            >
-              <Icon weight={active ? 'fill' : 'regular'} size={18} aria-hidden />
-              {label}
-            </button>
-          )
-        })}
-      </div>
 
-      <div className="mt-4 max-h-[70vh] space-y-4 overflow-auto pr-1">
         <FormSection title="ΒΑΣΙΚΑ ΒΑΡΔΙΑΣ">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1 sm:col-span-2">
+            <div className={onShift ? 'grid gap-1' : 'grid gap-1 sm:col-span-2'}>
               <span className="text-xs text-[var(--text-secondary)]">Ημερομηνία</span>
               <button
                 type="button"
                 aria-expanded={dateOpen}
                 onClick={() => setDateOpen((open) => !open)}
-                className="w-fit rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-sm text-[var(--text-primary)] tabular-nums"
+                className="flex min-h-9 w-full items-center rounded-xl bg-[var(--bg-subtle)] px-3 py-2 text-left text-sm text-[var(--text-primary)] tabular-nums"
               >
                 {dateLabel(draft.date)}
               </button>
-              {dateOpen ? (
-                <InlineCalendar
-                  value={draft.date}
-                  onSelect={(iso) => {
-                    onChange('date', iso)
-                    setDateOpen(false)
-                  }}
-                />
-              ) : null}
             </div>
             {onShift ? (
               <DeskField
@@ -771,8 +760,19 @@ export function ShiftEntryForm({
                 onChange={(value) => onChange('platform', value)}
               />
             ) : null}
+            {dateOpen ? (
+              <div className="sm:col-span-2">
+                <InlineCalendar
+                  value={draft.date}
+                  onSelect={(iso) => {
+                    onChange('date', iso)
+                    setDateOpen(false)
+                  }}
+                />
+              </div>
+            ) : null}
             {onShift ? (
-              <div className="grid gap-1 sm:col-span-2">
+              <div className="grid gap-1 self-start">
                 <span className="text-xs text-[var(--text-secondary)]">Ώρα έναρξης</span>
                 <TimeWheelField
                   label="Ώρα έναρξης"
@@ -782,7 +782,7 @@ export function ShiftEntryForm({
               </div>
             ) : null}
             {onShift ? (
-              <div className="grid gap-1 sm:col-span-2">
+              <div className="grid gap-1 self-start">
                 <span className="text-xs text-[var(--text-secondary)]">Ώρα λήξης</span>
                 <TimeWheelField
                   label="Ώρα λήξης"
@@ -812,89 +812,91 @@ export function ShiftEntryForm({
 
         {onShift ? (
           <>
-          <FormSection title="ΕΣΟΔΑ">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <DeskField
-              label="Ημερομίσθιο"
-              value={draft.daily_wage}
-              suffix="€"
-              hint={wageHint(editing, wageTouched, dayKind === 'holiday', settings)}
-              onChange={(value) => onChange('daily_wage', value)}
-            />
-            <DeskField
-              label="Tips"
-              value={draft.tips}
-              suffix="€"
-              onChange={(value) => onChange('tips', value)}
-            />
-          </div>
-        </FormSection>
-
-        <FormSection title="ΟΧΗΜΑ & ΕΞΟΔΑ">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <DeskField
-              label="Χιλιόμετρα (km)"
-              value={draft.km}
-              suffix="km"
-              onChange={(value) => onChange('km', value)}
-            />
-            <DeskField
-              label="Λίτρα / 100 km"
-              value={draft.liters_per_100km}
-              suffix="L"
-              onChange={(value) => onChange('liters_per_100km', value)}
-            />
-            <DeskField
-              label="Καύσιμα (€)"
-              value={draft.fuel_cost}
-              suffix="€"
-              optional
-              onChange={(value) => onChange('fuel_cost', value)}
-            />
-          </div>
-          <div className="mt-3">
-            <ExtrasToggle open={extrasOpen} onClick={() => setExtrasOpen((open) => !open)} />
-            {extrasOpen ? (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <FormSection title="ΕΣΟΔΑ">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <DeskField
-                  label="Τιμή λίτρου (€/L)"
-                  value={draft.fuel_price_per_liter}
-                  suffix="€/L"
-                  onChange={(value) => onChange('fuel_price_per_liter', value)}
-                />
-                <DeskField
-                  label="Λίτρα (L)"
-                  value={draft.fuel_liters}
-                  suffix="L"
-                  onChange={(value) => onChange('fuel_liters', value)}
-                />
-                <DeskField
-                  label="Έξοδα Service (€)"
-                  value={draft.service_cost}
+                  label="Ημερομίσθιο"
+                  value={draft.daily_wage}
                   suffix="€"
-                  onChange={(value) => onChange('service_cost', value)}
+                  hint={wageHint(editing, wageTouched, dayKind === 'holiday', settings)}
+                  onChange={(value) => onChange('daily_wage', value)}
                 />
                 <DeskField
-                  label="Πάγια Έξοδα (€)"
-                  value={draft.fixed_cost}
+                  label="Tips"
+                  value={draft.tips}
                   suffix="€"
-                  onChange={(value) => onChange('fixed_cost', value)}
+                  onChange={(value) => onChange('tips', value)}
                 />
               </div>
-            ) : null}
-          </div>
-        </FormSection>
+            </FormSection>
+
+            <FormSection title="ΟΧΗΜΑ & ΕΞΟΔΑ">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DeskField
+                  label="Χιλιόμετρα (km)"
+                  value={draft.km}
+                  suffix="km"
+                  onChange={(value) => onChange('km', value)}
+                />
+                <DeskField
+                  label="Λίτρα / 100 km"
+                  value={draft.liters_per_100km}
+                  suffix="L"
+                  onChange={(value) => onChange('liters_per_100km', value)}
+                />
+                <DeskField
+                  label="Καύσιμα (€)"
+                  value={draft.fuel_cost}
+                  suffix="€"
+                  optional
+                  onChange={(value) => onChange('fuel_cost', value)}
+                />
+              </div>
+              <div className="mt-3">
+                <ExtrasToggle open={extrasOpen} onClick={() => setExtrasOpen((open) => !open)} />
+                {extrasOpen ? (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <DeskField
+                      label="Τιμή λίτρου (€/L)"
+                      value={draft.fuel_price_per_liter}
+                      suffix="€/L"
+                      onChange={(value) => onChange('fuel_price_per_liter', value)}
+                    />
+                    <DeskField
+                      label="Λίτρα (L)"
+                      value={draft.fuel_liters}
+                      suffix="L"
+                      onChange={(value) => onChange('fuel_liters', value)}
+                    />
+                    <DeskField
+                      label="Έξοδα Service (€)"
+                      value={draft.service_cost}
+                      suffix="€"
+                      onChange={(value) => onChange('service_cost', value)}
+                    />
+                    <DeskField
+                      label="Πάγια Έξοδα (€)"
+                      value={draft.fixed_cost}
+                      suffix="€"
+                      onChange={(value) => onChange('fixed_cost', value)}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </FormSection>
+
+            <LiveShiftPreview draft={draft} />
           </>
         ) : null}
       </div>
 
-      {onShift ? (
-        <div className="mt-4">
-          <LiveShiftPreview draft={draft} />
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex items-center justify-end gap-2">
+      <div
+        className={
+          editing
+            ? 'mt-4 flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-default)] pt-4'
+            : 'mt-4 flex items-center justify-end gap-2'
+        }
+      >
         <button
           type="button"
           onClick={onClose}

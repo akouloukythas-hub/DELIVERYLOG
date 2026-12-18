@@ -422,8 +422,8 @@ export function HistoryPage() {
       </Dialog>
 
       <Dialog open={form.isOpen} onOpenChange={form.setIsOpen}>
-        <DialogContent className="flex max-h-[min(100dvh-1rem,880px)] flex-col gap-0 overflow-hidden bg-[var(--bg-canvas)] p-0 shadow-[var(--shadow)] max-md:[&_[data-slot=dialog-close]]:hidden sm:max-w-md md:grid md:max-w-2xl md:gap-4 md:bg-[var(--card)] md:p-5">
-          <DialogHeader className="max-md:hidden">
+        <DialogContent className="flex max-h-[min(100dvh-2rem,860px)] flex-col gap-0 overflow-hidden bg-[var(--bg-canvas)] p-0 shadow-[var(--shadow)] max-md:[&_[data-slot=dialog-close]]:hidden sm:max-w-md md:max-w-2xl md:gap-4 md:bg-[var(--card)] md:p-5">
+          <DialogHeader className="shrink-0 max-md:hidden">
             <DialogTitle>Επεξεργασία βάρδιας</DialogTitle>
             <DialogDescription>Ενημέρωση της βάρδιας.</DialogDescription>
           </DialogHeader>
