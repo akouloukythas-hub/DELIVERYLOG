@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Briefcase, Check, Confetti, GearSix, Moon, Plus, X } from '@phosphor-icons/react'
@@ -61,30 +61,36 @@ function averageHourlyFromCache(rows: Iterable<WorkEntryRow>) {
   return net / hours
 }
 
+function readCachedAverageHourly(queryClient: ReturnType<typeof useQueryClient>) {
+  const snapshots = queryClient.getQueriesData<WorkEntryRow[]>({ queryKey: ['work_entries'] })
+  const rows = new Map<string, WorkEntryRow>()
+  for (const [, page] of snapshots) {
+    if (!page) continue
+    for (const row of page) rows.set(row.id, row)
+  }
+  return averageHourlyFromCache(rows.values())
+}
+
 function useCachedAverageHourly() {
   const queryClient = useQueryClient()
-  const [revision, setRevision] = useState(0)
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.query.queryKey[0] !== 'work_entries') return
+        if (event.type !== 'added' && event.type !== 'removed' && event.type !== 'updated') return
+        if (event.type === 'updated' && event.action.type === 'setState' && !('data' in event.action.state)) {
+          return
+        }
+        onStoreChange()
+      }),
+    [queryClient],
+  )
 
-  useEffect(() => {
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.query.queryKey[0] !== 'work_entries') return
-      if (event.type !== 'added' && event.type !== 'removed' && event.type !== 'updated') return
-      if (event.type === 'updated' && event.action.type === 'setState' && !('data' in event.action.state)) {
-        return
-      }
-      setRevision((current) => current + 1)
-    })
-  }, [queryClient])
-
-  return useMemo(() => {
-    const snapshots = queryClient.getQueriesData<WorkEntryRow[]>({ queryKey: ['work_entries'] })
-    const rows = new Map<string, WorkEntryRow>()
-    for (const [, page] of snapshots) {
-      if (!page) continue
-      for (const row of page) rows.set(row.id, row)
-    }
-    return averageHourlyFromCache(rows.values())
-  }, [queryClient, revision])
+  return useSyncExternalStore(
+    subscribe,
+    () => readCachedAverageHourly(queryClient),
+    () => null,
+  )
 }
 
 function LiveShiftPreview({ draft }: { draft: EntryDraft }) {

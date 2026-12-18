@@ -13,23 +13,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <SignedOut>
         <div className="mx-auto max-w-2xl rounded-2xl bg-[var(--card)] p-6 shadow-[var(--shadow)]">
           <div className="text-xs font-medium tracking-wide text-[var(--muted)]">
-            WorkTrack Pro
+            DeliveryLog
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-            Sign in to continue
+            Συνδέσου για να συνεχίσεις
           </h1>
           <p className="mt-2 text-sm text-[var(--muted)]">
-            Track your shifts, import history, and see performance analytics.
+            Κατέγραψε βάρδιες, κάνε εισαγωγή ιστορικού και δες την απόδοσή σου.
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <SignInButton mode="modal">
               <button className="btn-primary px-3 py-2 text-sm font-medium">
-                Sign in
+                Σύνδεση
               </button>
             </SignInButton>
             <SignUpButton mode="modal">
               <button className="btn-secondary px-3 py-2 text-sm">
-                Create account
+                Δημιουργία λογαριασμού
               </button>
             </SignUpButton>
           </div>

@@ -211,12 +211,3 @@ export function previousDashboardPeriod(
   const prevStart = subDays(prevEnd, length - 1)
   return buildResolved(prevStart, prevEnd, 'Προηγούμενη περίοδος', 'Προηγ.')
 }
-
-export function trailingTwelveMonths(endDate: string): { startDate: string; endDate: string } | null {
-  const end = parseLocalISODate(endDate)
-  if (!end) return null
-  return {
-    startDate: toLocalISODate(startOfMonth(subMonths(end, 11))),
-    endDate,
-  }
-}
