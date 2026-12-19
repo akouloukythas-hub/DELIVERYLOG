@@ -37,7 +37,7 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024
 const GEMINI_TIMEOUT_MS = 18_000
 const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_MAX_REQUESTS = 20
-const DEFAULT_RECEIPT_MODEL = 'gemini-3.5-flash'
+const DEFAULT_RECEIPT_MODEL = 'gemini-3.5-flash-lite'
 const MATH_TOLERANCE_EUR = 0.05
 
 const receiptScanHits = new Map<string, number[]>()
@@ -573,13 +573,13 @@ const responseSchema = {
 }
 
 const RECEIPT_PROMPT = [
-  'You are an OCR & structured data extractor for Greek gas station receipts (Α.Λ.Π. / Απόδειξη Λιανικής Πώλησης καυσίμων).',
+  'You are an OCR & structured data extractor for Greek gas station receipts (Α.Λ.Π. / Απόδειξη Λιανικής Πώλησης καυσίμων / Απόδειξη Εσόδου).',
   'Inspect the image carefully and extract fuel purchase fields into JSON matching the schema.',
   'Rules:',
   '- Set is_fuel_receipt=false if the image is NOT a gas station / fuel receipt.',
   '- Greek receipts use DD/MM/YYYY for dates and comma for decimals (e.g. 6,450 LT, 1,849 €/L, 11,93 €). Convert dates to YYYY-MM-DD and numbers to standard JSON numbers.',
   '- If the receipt has both fuel and non-fuel items (e.g. water/coffee), extract ONLY the fuel liters, fuel unit price, and fuel total amount.',
-  '- Recognize Greek gas station brands (Shell, EKO, BP, Avin, Aegean, Revoil, Silk Oil, Coral, ELIN, JetOil, Cyclon) from header text or logo.',
+  '- Recognize Greek gas station brands (Shell, EKO, BP, Avin, Aegean, Revoil, Silk Oil, Coral, ELIN, JetOil, Cyclon) from header text, website/footer (e.g. avinoil.gr), or logo.',
   '- Extract ΑΦΜ (9 digits) as station_vat if visible.',
   '- Provide honest 0..1 confidence scores for each extracted field (use < 0.75 if blurry, crumpled, faded, or partially cut off).',
   '- Never guess unreadable numbers: return null instead.',
