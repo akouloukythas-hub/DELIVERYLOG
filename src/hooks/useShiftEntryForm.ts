@@ -1,12 +1,15 @@
 import { useCallback, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
+import type { ReceiptApplyOptions } from '../components/ReceiptScanModal'
 import type { EntryDraft } from '../components/ShiftEntryForm'
 import { durationHours, formatClock, toDbTime } from '../lib/shiftDuration'
 import { asNumber } from '../lib/number'
-import type { ShiftPreset, WorkEntryRow } from '../lib/types'
+import { combineFuelTotals, subtractFuelReceipt } from '../lib/receiptDedup'
+import type { PendingFuelReceipt, ShiftPreset, WorkEntryRow } from '../lib/types'
 import { isOffEntry } from '../lib/workEntry'
 import { useDbUserId } from './useDbUserId'
+import { useFuelReceipts } from './useFuelReceipts'
 import { useWorkEntries } from './useWorkEntries'
 import { useWorkspaceSettings, type WorkspaceSettings } from './useWorkspaceSettings'
 
@@ -108,9 +111,10 @@ function parseNonNegative(raw: string, label: string): number {
 }
 
 export function useShiftEntryForm() {
-  const [isOpen, setIsOpen] = useState(false)
+  const [isOpen, setIsOpenState] = useState(false)
   const [editing, setEditing] = useState<WorkEntryRow | null>(null)
   const [draft, setDraft] = useState<EntryDraft>(createEmptyDraft)
+  const [pendingReceipts, setPendingReceipts] = useState<PendingFuelReceipt[]>([])
   const [isHoliday, setIsHoliday] = useState(false)
   const [dayKind, setDayKind] = useState<'normal' | 'holiday' | 'off'>('normal')
   const [wageTouched, setWageTouched] = useState(false)
@@ -119,13 +123,20 @@ export function useShiftEntryForm() {
   const platformTouchedRef = useRef(false)
 
   const { workspaceId, createMutation, updateMutation, deleteMutation } = useWorkEntries({ list: false })
+  const { insertManyMutation: insertFuelReceiptsMutation } = useFuelReceipts()
   const dbUserId = useDbUserId()
   const { query: settingsQuery } = useWorkspaceSettings()
   const settings = settingsQuery.data
 
+  const setIsOpen = useCallback((open: boolean) => {
+    setIsOpenState(open)
+    if (!open) setPendingReceipts([])
+  }, [])
+
   const openCreate = useCallback(() => {
     platformTouchedRef.current = false
     setEditing(null)
+    setPendingReceipts([])
     setIsHoliday(false)
     setDayKind('normal')
     setWageTouched(false)
@@ -148,6 +159,7 @@ export function useShiftEntryForm() {
     platformTouchedRef.current = true
     const off = isOffEntry(entry)
     setEditing(entry)
+    setPendingReceipts([])
     setIsHoliday(false)
     setDayKind(off ? 'off' : 'normal')
     setWageTouched(true)
@@ -180,6 +192,7 @@ export function useShiftEntryForm() {
   function applyRepo() {
     setIsHoliday(false)
     setWageTouched(false)
+    setPendingReceipts([])
     setDraft((current) => ({
       ...current,
       daily_wage: '0',
@@ -258,6 +271,62 @@ export function useShiftEntryForm() {
 
   function clearPreset() {
     setDraft((current) => ({ ...current, preset_id: '' }))
+  }
+
+  function applyScannedReceipt(
+    receipt: PendingFuelReceipt,
+    options: ReceiptApplyOptions,
+  ) {
+    setDraft((current) => {
+      const combined = combineFuelTotals(
+        {
+          fuel_liters: asNumber(current.fuel_liters),
+          fuel_price_per_liter: asNumber(current.fuel_price_per_liter),
+          fuel_cost: asNumber(current.fuel_cost),
+        },
+        receipt,
+        options.mode,
+      )
+      return {
+        ...current,
+        date: options.updateShiftDate ? receipt.receipt_date : current.date,
+        fuel_liters: combined.fuel_liters > 0 ? String(combined.fuel_liters) : '0',
+        fuel_price_per_liter:
+          combined.fuel_price_per_liter > 0 ? String(combined.fuel_price_per_liter) : '0',
+        fuel_cost: combined.fuel_cost > 0 ? String(combined.fuel_cost) : '',
+      }
+    })
+    setPendingReceipts((current) =>
+      options.mode === 'replace' ? [receipt] : [...current, receipt],
+    )
+    toast.success(
+      options.mode === 'append'
+        ? 'Η απόδειξη προστέθηκε στα καύσιμα'
+        : 'Τα στοιχεία της απόδειξης συμπληρώθηκαν',
+    )
+  }
+
+  function removePendingReceipt(clientId: string) {
+    const target = pendingReceipts.find((item) => item.clientId === clientId)
+    if (!target) return
+    setPendingReceipts((current) => current.filter((item) => item.clientId !== clientId))
+    setDraft((current) => {
+      const reduced = subtractFuelReceipt(
+        {
+          fuel_liters: asNumber(current.fuel_liters),
+          fuel_price_per_liter: asNumber(current.fuel_price_per_liter),
+          fuel_cost: asNumber(current.fuel_cost),
+        },
+        target,
+      )
+      return {
+        ...current,
+        fuel_liters: reduced.fuel_liters > 0 ? String(reduced.fuel_liters) : '0',
+        fuel_price_per_liter:
+          reduced.fuel_price_per_liter > 0 ? String(reduced.fuel_price_per_liter) : '0',
+        fuel_cost: reduced.fuel_cost > 0 ? String(reduced.fuel_cost) : '',
+      }
+    })
   }
 
   function onShiftMode(mode: 'shift' | 'off') {
@@ -346,14 +415,49 @@ export function useShiftEntryForm() {
         payload.platform = null
       }
 
+      const receiptsToSave = off ? [] : pendingReceipts
+
       if (editing) {
-        await updateMutation.mutateAsync({ id: editing.id, patch: payload })
+        const saved = await updateMutation.mutateAsync({ id: editing.id, patch: payload })
+        if (receiptsToSave.length > 0) {
+          try {
+            await insertFuelReceiptsMutation.mutateAsync({
+              workspaceId,
+              userId,
+              workEntryId: saved.id,
+              receipts: receiptsToSave,
+            })
+          } catch (receiptError) {
+            console.error('[useShiftEntryForm] Failed to save fuel receipts:', receiptError)
+            toast.warning('Η βάρδια ενημερώθηκε, αλλά δεν αποθηκεύτηκαν τα στοιχεία της απόδειξης.')
+            setPendingReceipts([])
+            setIsOpen(false)
+            return 'updated' as const
+          }
+        }
+        setPendingReceipts([])
         toast.success('Οι αλλαγές αποθηκεύτηκαν')
         setIsOpen(false)
         return 'updated' as const
       }
 
-      await createMutation.mutateAsync(payload)
+      const created = await createMutation.mutateAsync(payload)
+      if (receiptsToSave.length > 0) {
+        try {
+          await insertFuelReceiptsMutation.mutateAsync({
+            workspaceId,
+            userId,
+            workEntryId: created.id,
+            receipts: receiptsToSave,
+          })
+        } catch (receiptError) {
+          console.error('[useShiftEntryForm] Failed to save fuel receipts:', receiptError)
+          toast.warning('Η βάρδια καταχωρήθηκε, αλλά δεν αποθηκεύτηκαν τα στοιχεία της απόδειξης.')
+          setPendingReceipts([])
+          return 'created' as const
+        }
+      }
+      setPendingReceipts([])
       toast.success(off ? 'Το ρεπό καταχωρήθηκε' : 'Η βάρδια καταχωρήθηκε')
       return 'created' as const
     } catch (error) {
@@ -379,6 +483,7 @@ export function useShiftEntryForm() {
     setIsOpen,
     editing,
     draft,
+    pendingReceipts,
     dayKind,
     wageTouched,
     fuelPriceRequest,
@@ -389,13 +494,19 @@ export function useShiftEntryForm() {
     createMutation,
     updateMutation,
     deleteMutation,
-    saving: createMutation.isPending || updateMutation.isPending || dbUserId.isLoading,
+    saving:
+      createMutation.isPending ||
+      updateMutation.isPending ||
+      insertFuelReceiptsMutation.isPending ||
+      dbUserId.isLoading,
     openCreate,
     seedDefaultPlatform,
     openEdit,
     updateDraft,
     applyPreset,
     clearPreset,
+    applyScannedReceipt,
+    removePendingReceipt,
     onShiftMode,
     selectDayKind,
     submit,

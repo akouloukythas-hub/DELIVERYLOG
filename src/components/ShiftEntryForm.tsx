@@ -1,7 +1,7 @@
 import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Briefcase, Check, Clock, Confetti, GearSix, Moon, Plus, X } from '@phosphor-icons/react'
+import { Briefcase, Camera, Check, Clock, Confetti, GearSix, Moon, Plus, Receipt, X } from '@phosphor-icons/react'
 import { format, parseISO } from 'date-fns'
 import { el } from 'date-fns/locale'
 import { entryNet, percentDelta } from '../hooks/useAnalytics'
@@ -9,8 +9,9 @@ import { useShiftPresets } from '../hooks/useShiftPresets'
 import { asNumber } from '../lib/number'
 import { clockRangeLabel } from '../lib/shiftDuration'
 import type { WorkspaceSettings } from '../hooks/useWorkspaceSettings'
-import type { ShiftPreset, WorkEntryRow } from '../lib/types'
+import type { PendingFuelReceipt, ShiftPreset, WorkEntryRow } from '../lib/types'
 import { InlineCalendar } from './InlineCalendar'
+import { ReceiptScanModal, type ReceiptApplyOptions } from './ReceiptScanModal'
 import { TimeWheelField } from './TimeWheelField'
 import { Switch } from './ui/switch'
 import { DeltaPill } from './ui/DeltaPill'
@@ -209,12 +210,65 @@ function DeskField({
   )
 }
 
-function FormSection({ title, children }: { title: string; children: ReactNode }) {
+function FormSection({
+  title,
+  action,
+  children,
+}: {
+  title: string
+  action?: ReactNode
+  children: ReactNode
+}) {
   return (
     <section className="app-card p-4">
-      <div className="mb-3 text-xs font-medium tracking-[0.14em] text-[var(--text-muted)]">{title}</div>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="text-xs font-medium tracking-[0.14em] text-[var(--text-muted)]">{title}</div>
+        {action}
+      </div>
       {children}
     </section>
+  )
+}
+
+function PendingReceiptsStrip({
+  receipts,
+  onRemove,
+}: {
+  receipts: readonly PendingFuelReceipt[]
+  onRemove?: (clientId: string) => void
+}) {
+  if (receipts.length === 0) return null
+  return (
+    <div className="flex flex-wrap gap-2" aria-label="Σαρωμένες αποδείξεις">
+      {receipts.map((receipt) => {
+        const station = receipt.station_brand || receipt.station_name || 'Απόδειξη καυσίμων'
+        const litersText = new Intl.NumberFormat('el-GR', {
+          maximumFractionDigits: 2,
+        }).format(asNumber(receipt.liters))
+        return (
+          <div
+            key={receipt.clientId}
+            className="inline-flex max-w-full items-center gap-1.5 rounded-xl bg-[var(--bg-subtle)] py-1 pl-2.5 pr-1 text-xs text-[var(--text-primary)]"
+          >
+            <Receipt weight="regular" size={14} className="shrink-0 text-[var(--text-muted)]" aria-hidden />
+            <span className="truncate font-medium">{station}</span>
+            <span className="shrink-0 text-[var(--text-secondary)] tabular-nums">
+              · {litersText} L · {money(asNumber(receipt.total_amount))} €
+            </span>
+            {onRemove ? (
+              <button
+                type="button"
+                aria-label={`Αφαίρεση απόδειξης ${station}`}
+                onClick={() => onRemove(receipt.clientId)}
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              >
+                <X weight="regular" size={13} aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 function ExtrasToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
@@ -440,6 +494,7 @@ function PresetPicker({
 export function ShiftEntryForm({
   editing,
   draft,
+  pendingReceipts = [],
   dayKind,
   wageTouched,
   settings,
@@ -453,9 +508,12 @@ export function ShiftEntryForm({
   onChange,
   onApplyPreset,
   onClearPreset,
+  onApplyReceipt,
+  onRemovePendingReceipt,
 }: {
   editing: boolean
   draft: EntryDraft
+  pendingReceipts?: readonly PendingFuelReceipt[]
   dayKind: 'normal' | 'holiday' | 'off'
   wageTouched: boolean
   settings: WorkspaceSettings | null | undefined
@@ -469,8 +527,11 @@ export function ShiftEntryForm({
   onChange: (key: keyof EntryDraft, value: string) => void
   onApplyPreset: (preset: ShiftPreset) => void
   onClearPreset: () => void
+  onApplyReceipt?: (receipt: PendingFuelReceipt, options: ReceiptApplyOptions) => void
+  onRemovePendingReceipt?: (clientId: string) => void
 }) {
   const [dateOpen, setDateOpen] = useState(false)
+  const [scanOpen, setScanOpen] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(() => editing && hasExtraExpenses(draft))
   const [isTimeExpanded, setIsTimeExpanded] = useState(false)
   const [seenPresetId, setSeenPresetId] = useState(draft.preset_id)
@@ -496,6 +557,10 @@ export function ShiftEntryForm({
   }
   const onShift = dayKind !== 'off'
   const ready = entryDraftReady(draft) && !saving
+  const hasExistingFuel =
+    asNumber(draft.fuel_liters) > 0 ||
+    asNumber(draft.fuel_cost) > 0 ||
+    pendingReceipts.length > 0
   const holidayRate = asNumber(settings?.holiday_hourly_rate)
   const clockRange = clockRangeLabel(draft.start_time, draft.end_time)
   const hasPresetClock = Boolean(draft.preset_id) && Boolean(clockRange)
@@ -743,6 +808,24 @@ export function ShiftEntryForm({
                   onChange={(value) => onChange('fuel_cost', value)}
                 />
               </FormRow>
+              {onApplyReceipt ? (
+                <div className="space-y-2 px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setScanOpen(true)}
+                    className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--bg-subtle)] px-3 text-sm font-medium text-[var(--text-primary)] hover:opacity-90"
+                  >
+                    <Camera weight="regular" size={18} aria-hidden />
+                    {pendingReceipts.length > 0
+                      ? 'Σάρωση επιπλέον απόδειξης'
+                      : 'Σάρωση απόδειξης καυσίμων'}
+                  </button>
+                  <PendingReceiptsStrip
+                    receipts={pendingReceipts}
+                    onRemove={onRemovePendingReceipt}
+                  />
+                </div>
+              ) : null}
               <FormRow label="Χιλιόμετρα (km)">
                 <PillInput
                   label="Χιλιόμετρα (km)"
@@ -959,7 +1042,31 @@ export function ShiftEntryForm({
               </div>
             </FormSection>
 
-            <FormSection title="ΟΧΗΜΑ & ΕΞΟΔΑ">
+            <FormSection
+              title="ΟΧΗΜΑ & ΕΞΟΔΑ"
+              action={
+                onApplyReceipt ? (
+                  <button
+                    type="button"
+                    onClick={() => setScanOpen(true)}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-primary)] hover:text-[var(--accent-primary-fg)]"
+                  >
+                    <Camera weight="regular" size={15} aria-hidden />
+                    {pendingReceipts.length > 0
+                      ? 'Νέα απόδειξη'
+                      : 'Σάρωση απόδειξης'}
+                  </button>
+                ) : null
+              }
+            >
+              {pendingReceipts.length > 0 ? (
+                <div className="mb-3">
+                  <PendingReceiptsStrip
+                    receipts={pendingReceipts}
+                    onRemove={onRemovePendingReceipt}
+                  />
+                </div>
+              ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <DeskField
                   label="Χιλιόμετρα (km)"
@@ -1043,6 +1150,17 @@ export function ShiftEntryForm({
         </button>
       </div>
     </div>
+
+    {onApplyReceipt ? (
+      <ReceiptScanModal
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        currentShiftDate={draft.date}
+        hasExistingFuel={hasExistingFuel}
+        pendingReceipts={pendingReceipts}
+        onApply={onApplyReceipt}
+      />
+    ) : null}
     </>
   )
 }

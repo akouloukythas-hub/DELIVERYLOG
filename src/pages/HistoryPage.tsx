@@ -433,6 +433,7 @@ export function HistoryPage() {
             key={form.editing?.id ?? 'edit'}
             editing
             draft={form.draft}
+            pendingReceipts={form.pendingReceipts}
             dayKind={form.dayKind}
             wageTouched={form.wageTouched}
             settings={form.settings}
@@ -446,6 +447,8 @@ export function HistoryPage() {
             onChange={form.updateDraft}
             onApplyPreset={form.applyPreset}
             onClearPreset={form.clearPreset}
+            onApplyReceipt={form.applyScannedReceipt}
+            onRemovePendingReceipt={form.removePendingReceipt}
           />
         </DialogContent>
       </Dialog>
